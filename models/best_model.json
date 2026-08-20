@@ -1,0 +1,87 @@
+{
+    "selected_model": "CRF",
+    "selection_reason": "Automatic selection using Micro-F1 > Macro-F1 > Recall > Precision > Latency",
+    "evaluation_source": "D:\\clinical_ner_project\\scripts\\16_compare_baselines.py",
+    "metrics": {
+        "model": "CRF",
+        "precision": 1.0,
+        "recall": 0.9285714285714286,
+        "micro_f1": 0.962962962962963,
+        "macro_f1": 0.8,
+        "latency": 0.09529669999998684,
+        "per_entity_f1": {
+            "MEDICATION": 1.0,
+            "DOSAGE": 1.0,
+            "FREQUENCY": 1.0,
+            "DURATION": 1.0,
+            "SYMPTOM": 0.0
+        },
+        "available": true
+    },
+    "all_models": [
+        {
+            "model": "Rule-Based",
+            "precision": 0.9166666666666666,
+            "recall": 0.7857142857142857,
+            "micro_f1": 0.8461538461538461,
+            "macro_f1": 0.7214285714285714,
+            "latency": 0.0023146666662796633,
+            "per_entity_f1": {
+                "MEDICATION": 0.8571428571428571,
+                "DOSAGE": 1.0,
+                "FREQUENCY": 0.75,
+                "DURATION": 1.0,
+                "SYMPTOM": 0.0
+            },
+            "available": true
+        },
+        {
+            "model": "CRF",
+            "precision": 1.0,
+            "recall": 0.9285714285714286,
+            "micro_f1": 0.962962962962963,
+            "macro_f1": 0.8,
+            "latency": 0.09529669999998684,
+            "per_entity_f1": {
+                "MEDICATION": 1.0,
+                "DOSAGE": 1.0,
+                "FREQUENCY": 1.0,
+                "DURATION": 1.0,
+                "SYMPTOM": 0.0
+            },
+            "available": true
+        },
+        {
+            "model": "Random Forest",
+            "precision": 0.7058823529411765,
+            "recall": 0.8571428571428571,
+            "micro_f1": 0.7741935483870968,
+            "macro_f1": 0.611111111111111,
+            "latency": 0.05433396666679376,
+            "per_entity_f1": {
+                "MEDICATION": 0.888888888888889,
+                "DOSAGE": 1.0,
+                "FREQUENCY": 0.6666666666666665,
+                "DURATION": 0.5,
+                "SYMPTOM": 0.0
+            },
+            "available": true
+        },
+        {
+            "model": "BioBERT",
+            "precision": 0.9230769230769231,
+            "recall": 0.8571428571428571,
+            "micro_f1": 0.888888888888889,
+            "macro_f1": 0.75,
+            "latency": 0.3565934666657995,
+            "per_entity_f1": {
+                "MEDICATION": 1.0,
+                "DOSAGE": 1.0,
+                "FREQUENCY": 0.75,
+                "DURATION": 1.0,
+                "SYMPTOM": 0.0
+            },
+            "available": true
+        }
+    ]
+}

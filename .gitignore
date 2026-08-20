@@ -1,26 +1,67 @@
-# Virtual environment
-venv/
-.venv/
+# ============================================================
+# Python
+# ============================================================
 
-# Python cache
 __pycache__/
 *.pyc
+*.pyo
+*.pyd
 
-# Trained models
-models/
+# ============================================================
+# Virtual Environment
+# ============================================================
 
-# Large datasets
-data/mtsamples.csv
-data/candidate_records.csv
-data/crf_training_data.json
-data/annotated/
+venv/
+.venv/
+env/
 
-# Jupyter cache
+# ============================================================
+# Environment / Secrets
+# ============================================================
+
+.env
+.env.*
+!.env.example
+
+# ============================================================
+# VS Code
+# ============================================================
+
+.vscode/
+
+# ============================================================
+# Trained Models - DO NOT upload
+# ============================================================
+
+models/biobert_model/
+models/crf_advanced.pkl
+models/crf_model.pkl
+models/random_forest_model.pkl
+
+# ============================================================
+# Keep this model-selection file in Git
+# ============================================================
+# models/best_model.json is intentionally NOT ignored
+
+# ============================================================
+# Keep datasets in Git
+# ============================================================
+# data/mtsamples.csv
+# data/candidate_records.csv
+# data/crf_training_data.json
+# data/drug_dictionary.txt
+# data/drug_dictionaryrx.txt
+# data/annotated/
+
+# ============================================================
+# Jupyter
+# ============================================================
+
 .ipynb_checkpoints/
 
-# Environment variables
-.env
-
+# ============================================================
 # OS files
+# ============================================================
+
 .DS_Store
 Thumbs.db
