@@ -35,7 +35,6 @@ env/
 
 models/biobert_model/
 models/crf_advanced.pkl
-models/random_forest_model.pkl
 
 # ============================================================
 # Keep this model-selection file in Git
