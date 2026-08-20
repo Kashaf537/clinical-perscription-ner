@@ -615,43 +615,45 @@ def make_entity(
 
 
 # =====================================================================
-# CLEAN CRF ENTITIES
+# CLEAN CRF ENTITIES - FIXED VERSION
 # =====================================================================
 
 def clean_crf_entities(
     entities: List[Entity]
 ) -> List[Entity]:
 
+    """
+    Clean entities extracted by CRF model.
+    Removes ONLY garbage entities - DOES NOT filter valid MEDICATION or DOSAGE.
+    """
     cleaned = []
 
     for entity in entities:
 
         text = entity.text.strip()
 
+        # Skip empty
+        if not text or text.isspace():
+            continue
+
         # -----------------------------------------------------------
-        # FREQUENCY
+        # FREQUENCY - Filter garbage only
         # -----------------------------------------------------------
 
         if entity.label == "FREQUENCY":
 
-            if re.match(
-                r"^[\s|]+$",
-                text,
-            ):
-
+            if re.match(r"^[\s|]+$", text):
                 continue
 
-            if text in [
-                "| | |",
-                "|||",
-                "|",
-                "| |",
-            ]:
-
+            if text in ["| | |", "|||", "|", "| |"]:
                 continue
 
+            # Skip incomplete frequencies
+            if text.lower() in ["twice", "once", "three", "every"]:
+                continue
+
+            # Skip frequencies that contain medication/dosage text
             garbage_indicators = [
-
                 "Take",
                 "tablet",
                 "capsule",
@@ -667,81 +669,42 @@ def clean_crf_entities(
                 indicator.lower() in text.lower()
                 for indicator in garbage_indicators
             ):
-
-                continue
-
-            if text.lower() in [
-                "twice",
-                "once",
-                "three",
-                "every",
-            ]:
-
                 continue
 
         # -----------------------------------------------------------
-        # SYMPTOM
+        # SYMPTOM - Filter garbage only
         # -----------------------------------------------------------
 
         if entity.label == "SYMPTOM":
 
-            if (
-                "SAMPLE PRESCRIPTION"
-                in text.upper()
-            ):
-
+            if "SAMPLE PRESCRIPTION" in text.upper():
                 continue
 
-            if (
-                "DIAGNOSIS"
-                in text.upper()
-            ):
-
+            if "DIAGNOSIS" in text.upper():
                 continue
 
-            if (
-                text.startswith("|")
-                or text.endswith("|")
-            ):
-
+            if text.startswith("|") or text.endswith("|"):
                 continue
 
         # -----------------------------------------------------------
-        # DOSAGE
+        # DOSAGE - ONLY remove trailing plus signs
         # -----------------------------------------------------------
 
         if entity.label == "DOSAGE":
-
-            text = re.sub(
-                r"\s*\+\s*$",
-                "",
-                text,
-            ).strip()
-
-            text = re.sub(
-                r"\d+\s*days?\s*\)",
-                "",
-                text,
-                flags=re.IGNORECASE,
-            ).strip()
-
-            text = re.sub(
-                r"^\d+\)$",
-                "",
-                text,
-            ).strip()
-
+            # Only clean trailing + signs - DO NOT remove valid dosage text
+            text = re.sub(r"\s*\+\s*$", "", text).strip()
             if not text:
-
                 continue
 
         # -----------------------------------------------------------
-        # EMPTY
+        # MEDICATION - No filtering at all
         # -----------------------------------------------------------
 
-        if not text or text.isspace():
+        # MEDICATION entities are NOT filtered - they pass through unchanged
 
-            continue
+        # -----------------------------------------------------------
+        # CREATE CLEANED ENTITY
+        # -----------------------------------------------------------
 
         cleaned_entity = make_entity(
             text,
@@ -749,10 +712,7 @@ def clean_crf_entities(
         )
 
         if cleaned_entity is not None:
-
-            cleaned.append(
-                cleaned_entity
-            )
+            cleaned.append(cleaned_entity)
 
     return cleaned
 
@@ -2213,6 +2173,17 @@ def run_pipeline(
             source_text
         )
     )
+
+    # DEBUG: Print raw entities from model
+    print("\n🔍 RAW ENTITIES FROM MODEL:")
+    if isinstance(raw_entities, dict):
+        for label, values in raw_entities.items():
+            print(f"   {label}: {values}")
+    elif isinstance(raw_entities, list):
+        for entity in raw_entities:
+            print(f"   {entity.label}: {entity.text}")
+    else:
+        print(f"   {raw_entities}")
 
     # ================================================================
     # STEP 4.1 — NORMALIZE

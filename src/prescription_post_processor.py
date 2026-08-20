@@ -53,7 +53,7 @@ def clean_dosage_entity(text: str) -> str:
     text = re.sub(r'/\d+$', '', text).strip()
     text = re.sub(r'\s+[A-Za-z]+$', '', text).strip()
     
-    # Ensure dosage has unit
+    # Ensure dosage has unit - but only if it's just a number
     if re.match(r'^\d+$', text):
         # If it's just a number, add "mg" as default
         text = text + " mg"
@@ -81,7 +81,7 @@ def is_garbage_dosage(text: str) -> bool:
     if re.search(r'\d+\s*days?\s*[)]', text_lower):
         return True
     
-    # Skip if it's just a number without unit
+    # Skip if it's just a number without unit (keep if it has mg, etc.)
     if re.match(r'^\d+$', text_lower):
         return True
     
@@ -89,27 +89,26 @@ def is_garbage_dosage(text: str) -> bool:
     if "kg" in text_lower:
         return True
     
+    # Skip if it's just "mg" without a number
+    if text_lower == "mg":
+        return True
+    
     return False
 
 
 def clean_medication_name(text: str) -> str:
     """
-    Clean medication name by removing garbage.
+    Clean medication name by removing prefixes ONLY.
+    Does NOT remove valid drug names.
     """
     if not text:
         return ""
     
-    # Remove common prefixes
-    text = re.sub(r'^(Tab|TAB|Cap|CAP|Syp|SYP|Inj|INJ|Tablet|Capsule|tablet|capsule)\s*', '', text)
+    # Remove common prefixes (TAB., CAP., etc.)
+    text = re.sub(r'^(Tab|TAB|Cap|CAP|Syp|SYP|Inj|INJ|Tablet|Capsule|tablet|capsule|TAB\.|CAP\.)\s*', '', text)
     
-    # Remove dosage from name
-    text = re.sub(r'\d+\s*(?:mg|mcg|ml|g|iu)\s*$', '', text, flags=re.IGNORECASE)
-    
-    # Remove "1 tablets", "1 capsules", etc.
-    text = re.sub(r'\d+\s*(?:tablets?|capsules?|tab|cap)', '', text, flags=re.IGNORECASE)
-    
-    # Remove "NSAID" and other garbage
-    text = re.sub(r'NSAID|Nonsteroidal|Anti-inflammatory|Drug', '', text, flags=re.IGNORECASE)
+    # Remove trailing numbers that look like quantities
+    text = re.sub(r'\s+\d+\s*(?:tablets?|capsules?|tab|cap)?$', '', text, flags=re.IGNORECASE)
     
     # Remove extra spaces
     text = re.sub(r'\s+', ' ', text).strip()
@@ -670,26 +669,36 @@ def clean_entities(entities: List[Entity]) -> List[Entity]:
         if not text:
             continue
         
+        # ============================================================
+        # MEDICATION - PASS THROUGH WITH MINIMAL CLEANING
+        # ============================================================
         if entity.label == "MEDICATION":
-            # Skip garbage medications
+            # Only skip if it's explicitly garbage (exact match)
             garbage_meds = ['tablets', 'capsules', 'tablet', 'capsule', 'tab', 'cap', 'nsaid', 'drug']
             if text.lower() in garbage_meds:
                 continue
-            # Skip if it contains garbage
-            if any(g in text.lower() for g in garbage_meds):
-                continue
+            
             # Skip if it's just a number or symbol
             if re.match(r'^[\d\s|]+$', text):
                 continue
-            # Clean medication name
+            
+            # Clean medication name (only remove prefixes, keep the name)
             clean_text = clean_medication_name(text)
-            if clean_text and len(clean_text) > 1:
-                key = (entity.label, clean_text.lower())
-                if key not in seen:
-                    seen.add(key)
-                    cleaned.append(make_entity(clean_text, entity.label))
+            
+            # If cleaning removed everything or left just 1 char, skip
+            if not clean_text or len(clean_text) <= 1:
+                continue
+            
+            # Keep the medication - DON'T filter based on content
+            key = (entity.label, clean_text.lower())
+            if key not in seen:
+                seen.add(key)
+                cleaned.append(make_entity(clean_text, entity.label))
             continue
         
+        # ============================================================
+        # DOSAGE
+        # ============================================================
         if entity.label == "DOSAGE":
             if is_garbage_dosage(text):
                 continue
@@ -701,6 +710,9 @@ def clean_entities(entities: List[Entity]) -> List[Entity]:
                     cleaned.append(make_entity(cleaned_text, entity.label))
             continue
         
+        # ============================================================
+        # FREQUENCY
+        # ============================================================
         if entity.label == "FREQUENCY":
             if text in ['| | |', '|||', '|', '| |']:
                 continue
@@ -722,6 +734,9 @@ def clean_entities(entities: List[Entity]) -> List[Entity]:
                     cleaned.append(make_entity(clean_text, entity.label))
             continue
         
+        # ============================================================
+        # SYMPTOM
+        # ============================================================
         if entity.label == "SYMPTOM":
             garbage_patterns = [
                 'advice', 'patient', 'rest', 'diet', 'alcohol', 'smoking', 
@@ -744,6 +759,9 @@ def clean_entities(entities: List[Entity]) -> List[Entity]:
                 cleaned.append(entity)
             continue
         
+        # ============================================================
+        # OTHER
+        # ============================================================
         key = (entity.label, text.lower())
         if key not in seen:
             seen.add(key)
