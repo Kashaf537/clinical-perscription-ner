@@ -1,0 +1,1129 @@
+\documentclass[conference]{IEEEtran}
+
+% ============================================================
+% PACKAGES
+% ============================================================
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\usepackage{enumitem}
+\usepackage{balance}
+\usepackage{microtype}
+\usepackage{hyphenat}
+
+\usetikzlibrary{
+    arrows.meta,
+    positioning,
+    shapes.geometric
+}
+
+\pgfplotsset{compat=1.18}
+
+% ============================================================
+% DOCUMENT
+% ============================================================
+
+\begin{document}
+
+% ============================================================
+% TITLE
+% ============================================================
+
+\title{
+From Prescription Images to Structured Clinical Information:
+An OCR, NER, and Entity-Guided Summarization Framework
+}
+
+% ============================================================
+% AUTHOR
+% ============================================================
+
+\author{
+\IEEEauthorblockN{Kashaf Fayyaz}
+\IEEEauthorblockA{
+Department of Computer Science\\
+COMSATS University Islamabad\\
+Islamabad, Pakistan
+}
+}
+
+\maketitle
+
+% ============================================================
+% ABSTRACT
+% ============================================================
+
+\begin{abstract}
+
+Clinical prescriptions contain important information such as medication
+names, dosage, frequency, treatment duration, and symptoms, but this
+information is often presented as unstructured text or images. Extracting
+these details automatically is difficult because errors can occur at
+multiple stages, particularly during optical character recognition (OCR)
+and clinical named entity recognition (NER). This paper presents a modular
+framework that connects OCR, clinical NER, prescription completeness
+analysis, and entity-guided summarization. Four NER approaches were
+evaluated on the same held-out clinical evaluation data: Rule-Based
+extraction, Conditional Random Fields (CRF), Random Forest, and BioBERT.
+The models were compared using precision, recall, Micro-F1, Macro-F1,
+per-entity F1, and inference latency. An automatic model-selection component
+selects the strongest model according to Micro-F1. CRF achieved the best
+overall result, with 1.000 precision, 0.929 recall, and a Micro-F1 of
+0.963. Its inference latency was 0.0774 seconds, while the Rule-Based
+approach was the fastest at 0.0021 seconds. These results show that a
+traditional sequence-labeling model can perform very well on this small,
+task-specific dataset. At the same time, the limited annotated data,
+especially for symptoms and duration, make the results preliminary.
+The OCR component also has limitations for handwritten prescriptions and
+would require additional annotated data and computational resources for
+specialized training. Overall, the framework provides a practical starting
+point for further work on structured prescription understanding.
+
+\end{abstract}
+
+\begin{IEEEkeywords}
+clinical NLP, prescription information extraction, named entity recognition,
+OCR, CRF, BioBERT, clinical summarization, automatic model selection
+\end{IEEEkeywords}
+
+% ============================================================
+% I. INTRODUCTION
+% ============================================================
+
+\section{Introduction}
+
+Clinical prescriptions are an important source of information about a
+patient's treatment. They may contain medication names, dosage instructions,
+administration frequency, treatment duration, and symptoms or complaints.
+However, this information is often written as free text or stored in the
+form of scanned documents and photographs. As a result, extracting useful
+information from prescriptions requires more than simply reading the
+document. The information has to be converted into a structured form that
+a computer system can process.
+
+The problem becomes more challenging when the prescription is provided as
+an image. In this situation, optical character recognition (OCR) must first
+convert the image into text. Any recognition error can then affect every
+stage that follows. For example, if an OCR system incorrectly recognizes a
+medicine name or dosage, the NER model receives incorrect input and may
+fail to identify the corresponding clinical entity. This makes the
+interaction between OCR and downstream NLP an important part of a complete
+prescription-processing system.
+
+Clinical Named Entity Recognition is commonly used to convert unstructured
+clinical text into structured information. Traditional sequence-labeling
+methods such as Conditional Random Fields (CRFs) can model relationships
+between neighboring tokens, while pretrained language models such as BERT
+and BioBERT provide contextual representations learned from large text
+collections. However, a more complex or heavily pretrained model is not
+necessarily the best choice for a small, task-specific dataset. Previous
+research has also reported that biomedical pretrained models do not always
+provide a consistent advantage in low-resource clinical NER settings
+\cite{belkadi2022,li2022clinical}. This motivated the comparison of several
+different approaches instead of assuming that one particular model would
+perform best.
+
+Information extraction is also only one part of the problem. Once clinical
+entities have been identified, the extracted information can be organized
+to determine whether important prescription fields are present. It can
+then be used to generate a concise summary. Medical summarization requires
+particular care because a summary may sound fluent while still containing
+information that is not supported by the original clinical text
+\cite{zhang2023famesumm}. For this reason, the proposed system uses extracted
+entities as grounding information for the summarization stage.
+
+The system developed in this work accepts either clinical text or a
+prescription image. For an image, OCR is performed before the text enters
+the common processing pipeline. Five entity categories are extracted:
+MEDICATION, DOSAGE, FREQUENCY, DURATION, and SYMPTOM. The extracted
+information is then used for prescription completeness analysis and
+entity-guided summarization.
+
+The main contributions of this work are:
+
+\begin{itemize}[leftmargin=*]
+
+    \item A modular pipeline that converts clinical text or prescription
+    images into structured clinical information.
+
+    \item A comparison of four NER approaches: Rule-Based extraction, CRF,
+    Random Forest, and BioBERT using the same task-specific evaluation
+    setting.
+
+    \item An automatic model-selection mechanism that chooses the evaluated
+    model with the highest Micro-F1 rather than manually fixing the final
+    NER model.
+
+    \item Integration of OCR, clinical entity extraction, prescription
+    completeness analysis, and entity-guided summarization into one
+    application.
+
+    \item Evaluation of both extraction quality and inference latency so
+    that model accuracy and computational cost can be considered together.
+
+\end{itemize}
+
+% ============================================================
+% II. RELATED WORK
+% ============================================================
+
+\section{Related Work}
+
+The work presented here draws on research covering clinical NER,
+biomedical language models, handwritten prescription recognition, and
+medical summarization. Rather than focusing on only one part of the
+problem, this project brings these ideas together in a single processing
+pipeline.
+
+\subsection{Clinical NER in Low-Resource Settings}
+
+Belkadi et al. studied the value of pretrained language models for clinical
+NER when only limited labeled data are available \cite{belkadi2022}. Their
+results showed that a model trained without the same type of biomedical
+pretraining could still achieve competitive performance. This is relevant
+to the present study because the available prescription annotation is
+relatively small. It also suggests that pretrained biomedical models should
+be evaluated against simpler alternatives instead of being treated as the
+automatic best choice.
+
+\subsection{Comparison of Clinical Pretrained Models}
+
+Li et al. compared several pretrained language models for NER on clinical
+trial eligibility criteria from multiple datasets \cite{li2022clinical}.
+Their experiments included BioBERT, BlueBERT, PubMedBERT, SciBERT, and
+general-domain models. The reported differences between datasets show that
+model performance can depend strongly on the characteristics of the target
+corpus. This supports the approach taken in this project, where models are
+compared directly on the project's own annotated data.
+
+\subsection{Faithfulness of Medical Summarization}
+
+Zhang et al. investigated factual faithfulness in medical summarization
+and showed that a summary can be fluent while still introducing information
+that is not adequately supported by its source \cite{zhang2023famesumm}.
+This is especially important in clinical applications, where unsupported
+information can change the meaning of the original record. The present
+system therefore uses extracted entities as grounding information instead
+of treating summarization as completely unrestricted generation.
+
+\subsection{Handwritten Prescription Recognition}
+
+Ali et al. explored deep-learning approaches for extracting medicine
+information from handwritten prescriptions \cite{ali2024}. Their work
+highlights the difficulty of recognizing medicine names from handwritten
+clinical documents and the value of specialized recognition methods. The
+current project treats OCR as a separate stage so that it can be improved
+later without redesigning the NER component.
+
+An important difference is that the OCR component in the current project
+has not been trained specifically on the wide range of handwritten
+prescription styles encountered in practice. Specialized handwritten OCR
+would require a sufficiently large annotated image dataset as well as
+additional computational resources for training and experimentation.
+
+\subsection{Clinical Summarization Hallucination Reduction}
+
+Li et al. proposed MEDAL, a model-agnostic post-processing framework for
+identifying and correcting unsupported information in clinical
+summaries \cite{li2024medal}. Their work provides a useful direction for
+the future development of the summarization component. The current system
+uses entity-guided generation as an initial grounding mechanism, while a
+dedicated factuality correction stage remains outside the current scope.
+
+\subsection{Research Gap}
+
+The reviewed studies generally concentrate on individual parts of the
+larger problem. Clinical NER research focuses on recognizing entities,
+prescription studies focus on OCR and medicine recognition, and
+summarization research focuses on generating or validating clinical
+summaries. The aim of this project is not to propose an entirely new NER
+architecture. Instead, it combines these stages into a practical,
+end-to-end framework and evaluates several NER approaches using the same
+task-specific data.
+
+The automatic model-selection component is another practical part of the
+system. Rather than permanently hard-coding one model, the application can
+use evaluation results to determine which of the available models performs
+best on the current task.
+
+% ============================================================
+% III. DATASET AND PREPROCESSING
+% ============================================================
+
+\section{Dataset and Preprocessing}
+
+The project uses clinical text derived from the MTSamples clinical
+transcription dataset \cite{mtsamples}. MTSamples contains approximately
+5,000 clinical transcription samples covering a variety of medical
+specialties. The original data are not annotated according to the entity
+schema required for this project.
+
+The five target entity categories are:
+
+\begin{itemize}[leftmargin=*]
+
+    \item \textbf{MEDICATION}: medicine or drug names.
+
+    \item \textbf{DOSAGE}: numerical dosage expressions and associated units.
+
+    \item \textbf{FREQUENCY}: instructions describing how often a medicine
+    should be administered.
+
+    \item \textbf{DURATION}: the period for which a treatment is intended.
+
+    \item \textbf{SYMPTOM}: patient-reported symptoms or complaints.
+
+\end{itemize}
+
+Instead of manually annotating a small subset, the project used the
+\textbf{candidate.csv} file containing approximately 745 candidate records.
+These records were processed automatically using \textbf{Med7}, a
+clinical information extraction model, to identify relevant medication
+information and generate the task-specific training data. This approach
+made it possible to prepare a substantially larger working dataset without
+requiring manual annotation of every record.
+
+The use of automatically generated labels also introduces an important
+limitation. Since the labels originate from an existing extraction model
+rather than direct human annotation, they may contain missed entities or
+incorrect entity boundaries. The resulting evaluation should therefore be
+understood as an assessment of the implemented pipeline on the available
+automatically prepared data, rather than as a definitive benchmark against
+expert-annotated clinical data.
+
+\subsection{Preprocessing}
+
+The text was prepared before model training. Basic preprocessing included
+whitespace normalization, removal of unnecessary formatting artifacts, and
+preparation of the text for token-level labeling. The preprocessing was
+intentionally kept relatively simple so that it would not remove
+information useful for recognizing the target entities.
+
+The automatically generated annotations were converted into the five
+target entity types used by the project. This allowed the different NER
+models to work with a common labeling scheme.
+
+For image input, the OCR stage converts the prescription image into text.
+That text then follows the same downstream preprocessing and NER pipeline
+as directly entered clinical text.
+
+The held-out evaluation set used for the reported experiment was small.
+Four instances were available for medication, dosage, and frequency, while
+duration and symptom had one annotated instance each. These counts are
+important when interpreting the per-entity F1 values. With so few examples,
+a single incorrect prediction can substantially change the score.
+
+% ============================================================
+% IV. METHODOLOGY
+% ============================================================
+
+\section{Methodology}
+
+The system is organized into five main stages:
+
+\begin{enumerate}[leftmargin=*]
+
+    \item Input processing
+    \item OCR for prescription images
+    \item Clinical NER
+    \item Prescription completeness analysis
+    \item Entity-guided summarization
+
+\end{enumerate}
+
+The components are kept modular so that improvements to OCR, NER, or
+summarization can be made independently.
+
+% ============================================================
+% ARCHITECTURE FIGURE
+% ============================================================
+
+\begin{figure}[t]
+\centering
+
+\begin{tikzpicture}[
+    node distance=3.2mm,
+    box/.style={
+        rectangle,
+        rounded corners=2pt,
+        draw=black!60,
+        fill=black!3,
+        minimum width=0.76\columnwidth,
+        minimum height=8mm,
+        align=center,
+        font=\footnotesize
+    },
+    arrow/.style={
+        -{Latex[length=1.8mm]},
+        thick
+    }
+]
+
+\node[box] (input) {
+    Input\\
+    Clinical Text / Prescription Image
+};
+
+\node[box, below=of input] (ocr) {
+    OCR Processing\\
+    Image $\rightarrow$ Text
+};
+
+\node[box, below=of ocr] (prep) {
+    Text Preprocessing\\
+    Cleaning and Token Preparation
+};
+
+\node[box, below=of prep] (models) {
+    NER Models\\
+    Rule-Based / CRF / Random Forest / BioBERT
+};
+
+\node[box, below=of models] (select) {
+    Automatic Model Selection\\
+    Micro-F1 Based Ranking
+};
+
+\node[box, below=of select] (entities) {
+    Clinical Entities\\
+    Medication / Dosage / Frequency / Duration / Symptom
+};
+
+\node[box, below=of entities] (complete) {
+    Prescription Completeness\\
+    Present and Missing Fields
+};
+
+\node[box, below=of complete] (summary) {
+    Entity-Guided Summary\\
+    Grounded Clinical Information
+};
+
+\draw[arrow] (input) -- (ocr);
+\draw[arrow] (ocr) -- (prep);
+\draw[arrow] (prep) -- (models);
+\draw[arrow] (models) -- (select);
+\draw[arrow] (select) -- (entities);
+\draw[arrow] (entities) -- (complete);
+\draw[arrow] (complete) -- (summary);
+
+\end{tikzpicture}
+
+\caption{
+Overall architecture of the proposed clinical prescription information
+extraction framework. Direct clinical text can proceed to preprocessing,
+while prescription images first pass through OCR. The resulting text is
+processed by multiple NER models, followed by automatic model selection,
+structured entity extraction, completeness analysis, and entity-guided
+summarization.
+}
+
+\label{fig:architecture}
+
+\end{figure}
+
+\subsection{Input and OCR}
+
+The application supports both direct clinical text and prescription images.
+When text is entered directly, it moves to preprocessing without OCR. When
+an image is uploaded, OCR is applied first and the recognized text is then
+sent through the same downstream pipeline.
+
+The OCR implementation uses Tesseract together with image preprocessing
+operations such as grayscale conversion, contrast adjustment, and
+thresholding. These steps are intended to improve recognition on
+prescription images.
+
+Handwritten prescriptions remain a challenging case. The current OCR
+pipeline has not been trained specifically for all handwriting styles,
+layouts, and image conditions. Building a more reliable handwritten OCR
+system would require additional annotated prescription images and
+substantial computational resources for training and experimentation.
+
+\subsection{Rule-Based Extraction}
+
+The Rule-Based system uses manually designed regular expressions and
+lexical rules to identify common clinical expressions. Patterns for dosage,
+frequency, and treatment duration are particularly useful because these
+expressions often follow recognizable structures.
+
+For example, expressions containing units such as ``mg'' or ``mcg'', and
+frequency expressions such as ``twice daily'', can be identified without a
+trained model. The main benefit is speed and interpretability. The
+drawback is that the rules can miss expressions that differ from the
+patterns anticipated during development.
+
+The Rule-Based system therefore serves as a simple but useful baseline
+against which the supervised models can be compared.
+
+\subsection{Conditional Random Field}
+
+Conditional Random Fields provide a statistical sequence-labeling approach
+in which predictions depend not only on individual tokens but also on
+their surrounding context. This is useful for clinical NER because the
+meaning of a token often depends on nearby words.
+
+The CRF implementation uses token identity, part-of-speech information,
+character-level information, and neighboring-token context as features.
+The model was trained using L-BFGS optimization with L1 and L2
+regularization.
+
+\subsection{Random Forest}
+
+Random Forest was included as a non-neural supervised baseline. It combines
+the predictions of multiple decision trees using engineered token-level
+features. This provides a comparison between feature-based classification,
+sequence labeling, and pretrained language models.
+
+The Random Forest implementation used 100 decision trees with Gini impurity
+as the split criterion. Its performance depends strongly on the quality of
+the engineered features and the local context available to the classifier.
+
+\subsection{BioBERT}
+
+BioBERT is a biomedical adaptation of BERT and was included to investigate
+whether biomedical pretrained representations provide an advantage for this
+clinical NER task \cite{lee2020biobert}. BioBERT was pretrained using
+biomedical literature from PubMed and PubMed Central.
+
+Its inclusion is useful because the target task is medical in nature.
+However, previous work has shown that biomedical pretraining does not
+guarantee the best performance when labeled data are limited
+\cite{belkadi2022,li2022clinical}. BioBERT was fine-tuned using the
+project's annotated prescription data with token-level classification.
+
+\subsection{Automatic Model Selection}
+
+The application does not permanently hard-code one NER model. Instead,
+evaluation results are used to select the strongest available model. The
+primary selection criterion is Micro-F1:
+
+\begin{equation}
+M^* =
+\arg\max_{m \in M}
+\mathrm{MicroF1}(m),
+\end{equation}
+
+where $M$ is the set of evaluated models and $M^*$ is the selected model.
+
+Micro-F1 was chosen because it combines the predictions from all entity
+instances and provides a single overall measure of precision and recall.
+When models have the same Micro-F1, Macro-F1, recall, precision, and
+latency can be used as additional ranking criteria.
+
+For the experiment reported in this paper, CRF was selected because it
+achieved the highest Micro-F1.
+
+\subsection{Prescription Completeness}
+
+After NER, the extracted entities are grouped according to their type.
+The system then reports which expected fields were found and which fields
+are missing. This provides a simple way of checking whether important
+information was detected.
+
+The completeness component is intended for information organization. It
+does not determine whether a prescription is medically appropriate or
+whether a treatment is clinically correct.
+
+\subsection{Entity-Guided Summarization}
+
+The final stage generates a concise summary using the extracted clinical
+entities as grounding information. Instead of allowing the summarization
+stage to freely introduce new clinical details, the system provides it with
+structured information obtained from the source text.
+
+This design was chosen because previous work has shown that medical
+summaries can contain unsupported information even when they are fluent
+and readable \cite{zhang2023famesumm}. A dedicated hallucination detection
+and correction stage is not part of the current implementation, but it is a
+natural direction for future development \cite{li2024medal}.
+
+% ============================================================
+% V. EXPERIMENTAL SETUP
+% ============================================================
+
+\section{Experimental Setup}
+
+All four NER approaches were evaluated using the same held-out annotated
+data. This makes the comparison more consistent because each model was
+tested against the same entity definitions and examples.
+
+\subsection{Evaluation Metrics}
+
+The evaluation used precision, recall, Micro-F1, Macro-F1, per-entity F1,
+and inference latency.
+
+Precision is defined as:
+
+\begin{equation}
+P = \frac{TP}{TP+FP}.
+\end{equation}
+
+Recall is defined as:
+
+\begin{equation}
+R = \frac{TP}{TP+FN}.
+\end{equation}
+
+The F1 score combines precision and recall:
+
+\begin{equation}
+F1 =
+2\frac{PR}{P+R}.
+\end{equation}
+
+Micro-F1 aggregates predictions across entity instances, whereas Macro-F1
+calculates performance across entity categories with equal weighting.
+Inference latency is reported in seconds and provides an indication of the
+relative computational cost of each approach.
+
+\subsection{Validation Strategy}
+
+The reported results were obtained from held-out annotated examples that
+were not used for training the supervised models. This provides a more
+meaningful test than evaluating the models on the same examples used for
+training.
+
+However, the evaluation set is small. Four instances were available for
+medication, dosage, and frequency, and only one instance was available for
+duration and symptom. Therefore, the reported values should be viewed as
+an initial experimental comparison rather than statistically stable
+estimates of general clinical performance.
+
+\subsection{Reproducibility}
+
+The project was implemented in Python using commonly used machine-learning
+and NLP libraries. The models are evaluated through a common comparison
+pipeline, and the resulting metrics are stored so that the automatic model
+selector can use them.
+
+The user-facing application was implemented with Streamlit. OCR,
+information extraction, completeness checking, and summarization are
+connected through the same processing workflow. The modular structure also
+makes it possible to replace individual components without rebuilding the
+entire system.
+
+% ============================================================
+% VI. RESULTS
+% ============================================================
+
+\section{Results}
+
+The overall results are presented in Table~\ref{tab:overall}. The
+comparison shows that the four approaches behave differently in terms of
+both extraction quality and inference speed.
+
+\begin{table}[t]
+\centering
+\caption{Overall NER Performance}
+\label{tab:overall}
+
+\resizebox{\columnwidth}{!}{
+\begin{tabular}{lccccc}
+\toprule
+Model & Precision & Recall & Micro-F1 & Macro-F1 & Latency (s) \\
+\midrule
+Rule-Based
+& 0.917 & 0.786 & 0.846 & 0.721 & 0.0021 \\
+
+\textbf{CRF}
+& \textbf{1.000}
+& \textbf{0.929}
+& \textbf{0.963}
+& \textbf{0.800}
+& 0.0774 \\
+
+Random Forest
+& 0.706 & 0.857 & 0.774 & 0.611 & 0.0367 \\
+
+BioBERT
+& 0.923 & 0.857 & 0.889 & 0.750 & 0.2771 \\
+
+\bottomrule
+\end{tabular}
+}
+
+\end{table}
+
+CRF produced the strongest overall result, with a Micro-F1 of 0.963. It
+also achieved a precision of 1.000 and recall of 0.929. In practical terms,
+the model made no false-positive entity predictions in the evaluated
+examples, although it missed a small number of expected entities.
+
+BioBERT obtained the second-highest Micro-F1 at 0.889. Although it uses
+biomedical pretrained representations, it did not outperform CRF on this
+particular dataset. This result illustrates why model performance should be
+measured on the target task rather than assumed from the complexity or
+pretraining of a model.
+
+The Rule-Based system was considerably faster than the learned models,
+with a latency of 0.0021 seconds. Its Micro-F1 was 0.846, however, which
+was below both CRF and BioBERT. Random Forest achieved a Micro-F1 of
+0.774, with relatively high recall but lower precision.
+
+\subsection{Per-Entity Performance}
+
+The per-entity F1 scores are shown in Table~\ref{tab:entityf1}.
+
+\begin{table}[t]
+\centering
+\caption{Per-Entity F1 Scores}
+\label{tab:entityf1}
+
+\resizebox{\columnwidth}{!}{
+\begin{tabular}{lccccc}
+\toprule
+Model & Medication & Dosage & Frequency & Duration & Symptom \\
+\midrule
+
+Rule-Based
+& 0.857 & 1.000 & 0.750 & 1.000 & 0.000 \\
+
+\textbf{CRF}
+& \textbf{1.000}
+& \textbf{1.000}
+& \textbf{1.000}
+& \textbf{1.000}
+& 0.000 \\
+
+Random Forest
+& 0.889 & 1.000 & 0.667 & 0.500 & 0.000 \\
+
+BioBERT
+& 1.000 & 1.000 & 0.750 & 1.000 & 0.000 \\
+
+\bottomrule
+\end{tabular}
+}
+
+\end{table}
+
+CRF achieved an F1 of 1.000 for medication, dosage, frequency, and
+duration in the available evaluation examples. BioBERT also achieved
+perfect F1 for medication, dosage, and duration, while its frequency F1
+was 0.750.
+
+The symptom F1 was 0.000 for all four approaches. This result needs to be
+interpreted carefully because the evaluation contained only one symptom
+instance. A single missed instance is enough to produce an F1 score of
+zero in such a small evaluation set.
+
+\subsection{Detailed Entity-Level Results}
+
+The underlying results provide a clearer picture of the differences between
+the models. Rule-Based extraction achieved an F1 of 0.857 for medication,
+1.000 for dosage, 0.750 for frequency, 1.000 for duration, and 0.000 for
+symptom.
+
+CRF achieved an F1 of 1.000 for medication, dosage, frequency, and
+duration, while symptom recognition remained at 0.000.
+
+Random Forest achieved F1 values of 0.889 for medication, 1.000 for
+dosage, 0.667 for frequency, 0.500 for duration, and 0.000 for symptom.
+
+BioBERT achieved F1 values of 1.000 for medication, dosage, and duration,
+0.750 for frequency, and 0.000 for symptom.
+
+Because several categories contain very few evaluation examples, these
+per-entity values should be treated as descriptive results rather than
+stable estimates of performance.
+
+\subsection{Inference Speed}
+
+The inference-speed ranking was:
+
+\begin{enumerate}[leftmargin=*]
+
+    \item Rule-Based: 0.0021 s
+
+    \item Random Forest: 0.0367 s
+
+    \item CRF: 0.0774 s
+
+    \item BioBERT: 0.2771 s
+
+\end{enumerate}
+
+Rule-Based extraction was the fastest approach, while BioBERT required the
+longest inference time. CRF required 0.0774 seconds, compared with
+0.2771 seconds for BioBERT. Thus, CRF was approximately 3.6 times faster
+than BioBERT in the reported experiment.
+
+% ============================================================
+% FIGURE 2 -- ADJUSTED ONLY
+% ============================================================
+
+\begin{figure}[t]
+\centering
+
+\begin{tikzpicture}
+
+\begin{axis}[
+    xbar,
+    width=\columnwidth,
+    height=5.0cm,
+    xlabel={Latency (seconds)},
+    symbolic y coords={
+        Rule-Based,
+        Random Forest,
+        CRF,
+        BioBERT
+    },
+    ytick=data,
+    nodes near coords,
+    nodes near coords align={horizontal},
+    xmin=0,
+    xmax=0.30,
+    bar width=6pt,
+    enlarge y limits=0.12,
+    xmajorgrids=true,
+    grid style={dashed,gray!30},
+    tick label style={font=\footnotesize},
+    label style={font=\footnotesize},
+    nodes near coords style={font=\scriptsize},
+    axis on top=false
+]
+
+\addplot coordinates {
+    (0.0021,Rule-Based)
+    (0.0367,Random Forest)
+    (0.0774,CRF)
+    (0.2771,BioBERT)
+};
+
+\end{axis}
+
+\end{tikzpicture}
+
+\caption{
+Inference latency of the four evaluated NER approaches.
+}
+\label{fig:latency}
+
+\end{figure}
+
+\subsection{Automatic Model Selection}
+
+The model-selection component uses Micro-F1 as its primary criterion. The
+resulting ranking is shown in Table~\ref{tab:selection}.
+
+\begin{table}[t]
+\centering
+\caption{Automatic Model Selection Ranking}
+\label{tab:selection}
+
+\begin{tabular}{clcc}
+\toprule
+Rank & Model & Micro-F1 & Macro-F1 \\
+\midrule
+
+1 & \textbf{CRF} & \textbf{0.963} & \textbf{0.800} \\
+
+2 & BioBERT & 0.889 & 0.750 \\
+
+3 & Rule-Based & 0.846 & 0.721 \\
+
+4 & Random Forest & 0.774 & 0.611 \\
+
+\bottomrule
+\end{tabular}
+
+\end{table}
+
+CRF was therefore selected automatically as the final baseline model. The
+main benefit of this design is that the application does not need to be
+manually changed when evaluation results change. If a different model
+achieves a higher Micro-F1 after future training, the selection mechanism
+can choose that model instead.
+
+% ============================================================
+% VII. DISCUSSION
+% ============================================================
+
+\section{Discussion}
+
+The results give a few important insights into the behavior of the
+different approaches on this task.
+
+The most notable result is that CRF outperformed BioBERT on the current
+evaluation set. CRF achieved a Micro-F1 of 0.963, compared with 0.889 for
+BioBERT. This does not mean that CRF is generally better than BioBERT.
+Rather, it suggests that the smaller, task-specific dataset and the
+features used by the CRF were well matched to the current problem. Similar
+observations have been reported in low-resource clinical NER settings,
+where pretrained biomedical models do not always provide a clear advantage
+\cite{belkadi2022,li2022clinical}.
+
+There is also a clear trade-off between accuracy and inference speed.
+Rule-Based extraction was by far the fastest method at 0.0021 seconds, but
+its Micro-F1 was lower than CRF. BioBERT provided stronger performance than
+the Rule-Based system but required the longest inference time at 0.2771
+seconds. CRF offered a useful middle ground, combining the highest
+Micro-F1 with substantially lower latency than BioBERT.
+
+The per-entity results are equally important. CRF performed very strongly
+for medication, dosage, frequency, and duration in the available
+evaluation examples. At the same time, all four approaches obtained an F1
+of 0.000 for symptoms. Given that only one symptom instance was present in
+the evaluation set, this result mainly demonstrates how sensitive the
+current evaluation is to individual predictions. More symptom examples are
+needed before drawing a strong conclusion about the models' ability to
+recognize this category.
+
+\subsection{Failure Cases}
+
+Symptom extraction was the clearest failure case. None of the four models
+correctly identified the available symptom instance. The likely issue is
+not simply the choice of model; the training and evaluation data contain
+too few examples of this entity type to provide a reliable basis for
+learning or comparison.
+
+OCR is another important source of potential errors. If the OCR system
+changes a medication name, dosage, or frequency expression, the NER model
+receives an incorrect text representation. The problem becomes more
+noticeable for handwritten prescriptions, where handwriting style,
+abbreviations, image quality, and document layout can vary substantially.
+
+The current OCR component has not been trained specifically for the full
+range of handwritten prescription images. Developing such a system would
+require additional prescription images with reliable transcriptions and
+entity information, along with additional computational resources for
+training and evaluation. Therefore, the NER results reported in this paper
+should not be interpreted as a direct benchmark for arbitrary handwritten
+prescription images.
+
+\subsection{Limitations}
+
+The first major limitation is the automatically generated training data.
+Approximately 745 candidate records from \textbf{candidate.csv} were
+processed using Med7 rather than being manually annotated. This made it
+possible to work with a larger set of records, but the resulting labels
+may contain errors inherited from the automatic extraction process. A
+larger expert-annotated dataset would be needed to provide a stronger
+ground truth for model evaluation.
+
+A second limitation is the small held-out evaluation set. Only a few
+instances were available for several entity categories, making individual
+precision, recall, and F1 values sensitive to single predictions. A larger
+independently annotated evaluation set would provide more reliable
+estimates of generalization.
+
+A third limitation is the OCR component, particularly for handwritten
+prescriptions. The current system uses a general OCR pipeline and has not
+been trained specifically on the wide variety of handwriting styles and
+prescription layouts found in real-world clinical documents. A specialized
+handwritten OCR model would require additional labeled images and
+computational resources. OCR errors can also propagate directly into the
+NER stage.
+
+Finally, the summarization component has not yet undergone a large-scale
+human evaluation of factuality. Entity-guided summarization is intended to
+reduce unsupported information, but a dedicated factuality-checking stage
+would provide stronger protection against hallucinated clinical content.
+Recent work such as MEDAL provides a possible direction for this extension
+\cite{li2024medal}.
+
+% ============================================================
+% VIII. CONCLUSION AND FUTURE WORK
+% ============================================================
+
+\section{Conclusion and Future Work}
+
+This paper presented a modular framework for turning clinical prescription
+text and images into structured clinical information. The system combines
+OCR, clinical NER, prescription completeness analysis, and entity-guided
+summarization in a single workflow. Keeping these components separate makes
+the system easier to improve because a new OCR or NER model can be added
+without redesigning the complete application.
+
+Four NER approaches were evaluated: Rule-Based extraction, CRF, Random
+Forest, and BioBERT. CRF achieved the strongest overall result, with
+1.000 precision, 0.929 recall, 0.963 Micro-F1, and 0.800 Macro-F1. The
+automatic model-selection component therefore selected CRF based on
+Micro-F1.
+
+The results also show that the highest-performing model is not necessarily
+the fastest. Rule-Based extraction had the lowest latency at 0.0021
+seconds, while CRF required 0.0774 seconds and BioBERT required
+0.2771 seconds. This makes latency an important consideration when the
+system is used in different application settings.
+
+At the same time, the results should be viewed in the context of the
+available data. Approximately 745 candidate records from candidate.csv
+were processed using Med7 to create the working dataset, rather than
+manually annotating a small 150-record subset. The held-out evaluation set
+still contained very few examples for some entity categories. In
+particular, only one symptom and one duration instance were available. The
+perfect scores obtained for several CRF entity categories are therefore
+encouraging, but they should not be interpreted as evidence of general
+clinical performance.
+
+Future work will focus first on improving the quality and coverage of the
+automatically generated annotations and, where possible, validating them
+against a larger expert-annotated dataset. More reliable labeled data would
+allow stronger model comparisons and more meaningful evaluation, including
+cross-validation and confidence intervals.
+
+The OCR component is another important area for improvement. In particular,
+the current system has not been trained specifically for handwritten
+prescriptions. A handwriting-focused OCR model would require a larger
+annotated prescription-image dataset and additional computational
+resources. Improving OCR quality should also improve the quality of the
+text provided to the downstream NER system.
+
+Future versions can also include a dedicated factuality-checking stage for
+the generated summaries. Such a component could compare generated
+statements with the extracted clinical entities and flag unsupported
+information before it reaches the user.
+
+Overall, the project shows that a relatively lightweight CRF model can
+perform strongly on a small, task-specific clinical NER dataset. More
+importantly, the complete pipeline demonstrates how OCR, structured
+information extraction, completeness checking, and grounded summarization
+can be combined into a practical prescription-processing system. Larger
+and more reliable annotated datasets, handwriting-specific OCR, broader
+evaluation, and stronger summary factuality checks are the main steps
+needed to move the system toward more reliable real-world use.
+
+% ============================================================
+% REFERENCES
+% ============================================================
+
+\begin{thebibliography}{00}
+
+\bibitem{belkadi2022}
+
+S. Belkadi, L. Han, Y. Wu, and G. Nenadic,
+
+``Exploring the value of pre-trained language models for clinical named
+entity recognition,''
+
+arXiv preprint arXiv:2210.12770, 2022.
+
+\bibitem{li2022clinical}
+
+J. Li, Q. Wei, O. Ghiasvand, M. Chen, V. Lobanov, C. Weng, and H. Xu,
+
+``A comparative study of pre-trained language models for named entity
+recognition in clinical trial eligibility criteria from multiple corpora,''
+
+\textit{BMC Medical Informatics and Decision Making}, 2022.
+
+\bibitem{zhang2023famesumm}
+
+N. Zhang, Y. Zhang, W. Guo, P. Mitra, and R. Zhang,
+
+``FaMeSumm: Investigating and improving faithfulness of medical
+summarization,''
+
+in \textit{Proc. Conf. Empirical Methods in Natural Language Processing
+(EMNLP)}, 2023.
+
+\bibitem{ali2024}
+
+U. Ali, S. Ranmbail, M. Nadeem, H. Ishfaq, M. U. Ramzan, and W. Ali,
+
+``Leveraging deep learning with multi-head attention for accurate extraction
+of medicine from handwritten prescriptions,''
+
+arXiv preprint arXiv:2412.18199, 2024.
+
+\bibitem{li2024medal}
+
+S. Li, Y. Zhang, C. Deng, Y. Niu, and H. Zhao,
+
+``Better late than never: Model-agnostic hallucination post processing
+framework towards clinical text summarization,''
+
+in \textit{Findings of the Association for Computational Linguistics:
+ACL}, 2024.
+
+\bibitem{devlin2019bert}
+
+J. Devlin, M.-W. Chang, K. Lee, and K. Toutanova,
+
+``BERT: Pre-training of deep bidirectional transformers for language
+understanding,''
+
+in \textit{Proc. NAACL-HLT}, 2019.
+
+\bibitem{lee2020biobert}
+
+J. Lee et al.,
+
+``BioBERT: A pre-trained biomedical language representation model for
+biomedical text mining,''
+
+\textit{Bioinformatics}, vol. 36, no. 4, pp. 1234--1240, 2020.
+
+\bibitem{lafferty2001crf}
+
+J. Lafferty, A. McCallum, and F. Pereira,
+
+``Conditional random fields: Probabilistic models for segmenting and
+labeling sequence data,''
+
+in \textit{Proc. 18th Int. Conf. Machine Learning (ICML)}, 2001,
+pp. 282--289.
+
+\bibitem{tesseract}
+
+R. Smith,
+
+``An overview of the Tesseract OCR engine,''
+
+in \textit{Proc. Ninth Int. Conf. Document Analysis and Recognition},
+2007, pp. 629--633.
+
+\bibitem{pedregosa2011sklearn}
+
+F. Pedregosa et al.,
+
+``Scikit-learn: Machine learning in Python,''
+
+\textit{Journal of Machine Learning Research},
+
+vol. 12, pp. 2825--2830, 2011.
+
+\bibitem{wolf2020transformers}
+
+T. Wolf et al.,
+
+``Transformers: State-of-the-art natural language processing,''
+
+in \textit{Proc. 2020 Conf. Empirical Methods in Natural Language
+Processing: System Demonstrations}, 2020, pp. 38--45.
+
+\bibitem{streamlit}
+
+Streamlit Inc.,
+
+``Streamlit: A faster way to build and share data apps,''
+
+2026.
+
+[Online]. Available:
+\url{https://streamlit.io/}
+
+\bibitem{mtsamples}
+
+MTSamples,
+
+``Medical transcription sample reports.''
+
+[Online]. Available:
+\url{https://www.mtsamples.com/}
+
+\end{thebibliography}
+
+\balance
+
+\end{document}
