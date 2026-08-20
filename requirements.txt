@@ -53,3 +53,4 @@ matplotlib>=3.7.0
 transformers
 torch
 huggingface_hub
+opencv-python-headless

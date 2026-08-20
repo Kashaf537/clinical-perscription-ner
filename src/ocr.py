@@ -17,13 +17,11 @@ This module provides OCR for:
 
 3. Optional experimental Donut prescription OCR
 
-Main design principle
----------------------
+Architecture
+------------
 
 OCR TRANSCRIBES.
-
 NER IDENTIFIES.
-
 MEDICATION VALIDATION VALIDATES.
 
 Printed OCR remains Tesseract-based.
@@ -32,13 +30,21 @@ Handwritten OCR is handled separately because handwritten
 prescriptions are better treated as line-level handwriting
 recognition rather than ordinary document OCR.
 
-The handwriting recognizer uses the locally fine-tuned
-TrOCR model stored in:
+The handwriting recognizer loads the fine-tuned TrOCR model
+directly from Hugging Face.
 
-    models/fine_tuned_ocr/
+IMPORTANT
+---------
+
+BioBERT is NOT an OCR model.
+
+The BioBERT model used by this project belongs to the NER
+pipeline and must not be loaded with TrOCRProcessor or
+VisionEncoderDecoderModel.
 
 This project is for research/educational use only.
-It is NOT a clinical diagnostic or prescription-verification system.
+It is NOT a clinical diagnostic or prescription-verification
+system.
 """
 
 
@@ -67,20 +73,18 @@ import pytesseract
 # =====================================================================
 
 try:
-
-    from notebooks.ner_highligher import (
+    from src.ner_highlighter import (
         extract_grounded_entities,
         highlight_terminal,
     )
 
 except ImportError:
-
     extract_grounded_entities = None
     highlight_terminal = None
 
 
 # =====================================================================
-# WINDOWS TESSERACT
+# TESSERACT CONFIGURATION
 # =====================================================================
 
 if platform.system() == "Windows":
@@ -100,51 +104,67 @@ if platform.system() == "Windows":
 
 else:
 
+    # Linux/macOS
     pytesseract.pytesseract.tesseract_cmd = "tesseract"
 
 
 # =====================================================================
-# MODEL PATHS
-# =====================================================================
-
-# ---------------------------------------------------------------------
 # PROJECT ROOT
-# ---------------------------------------------------------------------
-#
-# ocr.py is expected to be inside:
-#
-#     project/
-#         src/
-#             ocr.py
-#
-# Therefore:
-#
-#     parent      -> src/
-#     parent.parent -> project/
-#
-# ---------------------------------------------------------------------
+# =====================================================================
 
-PROJECT_ROOT = Path(
-    __file__
-).resolve().parent.parent
+PROJECT_ROOT = (
+    Path(__file__)
+    .resolve()
+    .parent
+    .parent
+)
 
 
 # =====================================================================
-# LOCAL FINE-TUNED HANDWRITING TrOCR
+# HUGGING FACE MODELS
 # =====================================================================
 
-FINE_TUNED_OCR_MODEL = "Kashaf23/clinical-prescription-biobert"
+# IMPORTANT:
+#
+# Put the Hugging Face repository ID of your ACTUAL fine-tuned
+# TrOCR model here.
+#
+# DO NOT put:
+#
+#     Kashaf23/clinical-prescription-biobert
+#
+# here.
+#
+# BioBERT is an NER model, not an OCR model.
+#
+# Example:
+#
+# FINE_TUNED_OCR_MODEL = "your-huggingface-username/your-trocr-model"
+#
+# ---------------------------------------------------------------------
+
+FINE_TUNED_OCR_MODEL = os.getenv(
+    "FINE_TUNED_OCR_MODEL",
+    "YOUR_HUGGINGFACE_TROCR_MODEL",
+)
 
 
-# ---------------------------------------------------------------------
-# OPTIONAL MICROSOFT FALLBACK
-# ---------------------------------------------------------------------
+# =====================================================================
+# NER MODEL
+# =====================================================================
+
+# BioBERT belongs to the NER pipeline.
 #
-# This is kept only as an emergency fallback.
-#
-# The primary model is ALWAYS the local fine-tuned model above.
-#
-# ---------------------------------------------------------------------
+# It is intentionally kept separate from OCR.
+
+NER_MODEL = (
+    "Kashaf23/clinical-prescription-biobert"
+)
+
+
+# =====================================================================
+# OPTIONAL GENERAL TrOCR FALLBACK
+# =====================================================================
 
 GENERAL_HANDWRITING_TROCR_MODEL = (
     "microsoft/trocr-small-handwritten"
@@ -152,27 +172,17 @@ GENERAL_HANDWRITING_TROCR_MODEL = (
 
 
 # =====================================================================
-# OLD / EXPERIMENTAL MODELS
+# EXPERIMENTAL DONUT MODEL
 # =====================================================================
-
-# ---------------------------------------------------------------------
-# OLD DONUT MODEL
-# ---------------------------------------------------------------------
 
 HANDWRITING_PRESCRIPTION_MODEL = (
     "chinmays18/medical-prescription-ocr"
 )
 
 
-# ---------------------------------------------------------------------
-# OPTIONAL MEDICAL TROCR
-# ---------------------------------------------------------------------
-#
-# Kept for the explicit "trocr" experimental engine.
-#
-# The normal "handwriting" engine does NOT use this model.
-#
-# ---------------------------------------------------------------------
+# =====================================================================
+# OPTIONAL MEDICAL TrOCR
+# =====================================================================
 
 MEDICAL_TROCR_MODEL = (
     "khedim/Medical-Prescription-OCR"
@@ -288,27 +298,21 @@ def assess_image_quality(
     # ---------------------------------------------------------------
 
     if min_dimension >= 1600:
-
         resolution_quality = 1.0
 
     elif min_dimension >= 1000:
-
         resolution_quality = 0.90
 
     elif min_dimension >= 700:
-
         resolution_quality = 0.80
 
     elif min_dimension >= 500:
-
         resolution_quality = 0.70
 
     elif min_dimension >= 350:
-
         resolution_quality = 0.55
 
     else:
-
         resolution_quality = 0.35
 
     # ---------------------------------------------------------------
@@ -316,27 +320,21 @@ def assess_image_quality(
     # ---------------------------------------------------------------
 
     if blur_score >= 1000:
-
         blur_quality = 1.0
 
     elif blur_score >= 500:
-
         blur_quality = 0.90
 
     elif blur_score >= 200:
-
         blur_quality = 0.80
 
     elif blur_score >= 80:
-
         blur_quality = 0.65
 
     elif blur_score >= 40:
-
         blur_quality = 0.45
 
     else:
-
         blur_quality = 0.20
 
     # ---------------------------------------------------------------
@@ -353,15 +351,12 @@ def assess_image_quality(
     # ---------------------------------------------------------------
 
     if 70 <= brightness <= 220:
-
         brightness_quality = 1.0
 
     elif 50 <= brightness <= 240:
-
         brightness_quality = 0.75
 
     else:
-
         brightness_quality = 0.55
 
     # ---------------------------------------------------------------
@@ -446,7 +441,6 @@ def normalize_ocr_text(
 ) -> str:
 
     if not text:
-
         return ""
 
     text = text.replace(
@@ -532,11 +526,9 @@ def levenshtein_distance(
     b = normalize_word(b)
 
     if not a:
-
         return len(b)
 
     if not b:
-
         return len(a)
 
     previous = list(
@@ -591,7 +583,6 @@ def similarity(
     b_norm = normalize_word(b)
 
     if not a_norm or not b_norm:
-
         return 0.0
 
     distance = levenshtein_distance(
@@ -631,7 +622,6 @@ def word_overlap(
     ]
 
     if not words_a or not words_b:
-
         return 0.0
 
     set_a = set(words_a)
@@ -643,7 +633,6 @@ def word_overlap(
     )
 
     if union == 0:
-
         return 0.0
 
     return (
@@ -661,13 +650,11 @@ def text_quality_score(
 ) -> float:
 
     if not text:
-
         return 0.0
 
     words = text.split()
 
     if not words:
-
         return 0.0
 
     valid_words = 0
@@ -679,7 +666,6 @@ def text_quality_score(
         )
 
         if len(cleaned) >= 2:
-
             valid_words += 1
 
     word_ratio = (
@@ -724,19 +710,15 @@ def upscale_image(
     height, width = gray.shape
 
     if width < 800:
-
         scale = 3.0
 
     elif width < 1400:
-
         scale = 2.0
 
     else:
-
         scale = 1.0
 
     if scale == 1.0:
-
         return gray
 
     return cv2.resize(
@@ -861,17 +843,14 @@ def run_tesseract_variant(
         raw_word = data["text"][i]
 
         if not raw_word:
-
             continue
 
         word = raw_word.strip()
 
         if not word:
-
             continue
 
         try:
-
             confidence = float(
                 data["conf"][i]
             )
@@ -880,11 +859,9 @@ def run_tesseract_variant(
             ValueError,
             TypeError,
         ):
-
             continue
 
         if confidence < 0:
-
             continue
 
         words.append(
@@ -958,7 +935,6 @@ def calculate_candidate_score(
 ) -> float:
 
     if not result.text:
-
         return 0.0
 
     confidence_score = (
@@ -973,15 +949,12 @@ def calculate_candidate_score(
     word_count = result.n_words
 
     if word_count < 2:
-
         length_score = 0.20
 
     elif word_count <= 60:
-
         length_score = 1.0
 
     else:
-
         length_score = 0.70
 
     score = (
@@ -1010,7 +983,6 @@ def calculate_agreement(
     ]
 
     if not other_results:
-
         return 0.0
 
     overlaps = [
@@ -1028,7 +1000,6 @@ def calculate_agreement(
     strongest = overlaps[:2]
 
     if not strongest:
-
         return 0.0
 
     return float(
@@ -1041,7 +1012,6 @@ def rank_candidates(
 ) -> List[OCRResult]:
 
     if not results:
-
         return []
 
     for result in results:
@@ -1088,19 +1058,15 @@ def select_best_candidate(
     best = ranked[0]
 
     if best.quality_score >= 0.75:
-
         reliability = "high"
 
     elif best.quality_score >= 0.55:
-
         reliability = "moderate"
 
     elif best.quality_score >= 0.35:
-
         reliability = "low"
 
     else:
-
         reliability = "very_low"
 
     best.reliability = reliability
@@ -1273,12 +1239,6 @@ def prepare_handwriting_image(
     image: Image.Image,
 ) -> Image.Image:
 
-    """
-    Prepare handwritten prescription.
-
-    The handwriting recognizer receives individual line crops.
-    """
-
     image = image.convert("RGB")
 
     width, height = image.size
@@ -1317,78 +1277,6 @@ def prepare_handwriting_image(
 # HANDWRITING LINE SEGMENTATION
 # =====================================================================
 
-def _merge_close_line_boxes(
-    boxes: List[Tuple[int, int, int, int]],
-    max_gap: int,
-) -> List[Tuple[int, int, int, int]]:
-
-    if not boxes:
-
-        return []
-
-    boxes = sorted(
-        boxes,
-        key=lambda b: b[1],
-    )
-
-    merged = []
-
-    current = boxes[0]
-
-    for box in boxes[1:]:
-
-        x, y, w, h = box
-
-        cx, cy, cw, ch = current
-
-        current_bottom = cy + ch
-
-        gap = y - current_bottom
-
-        if gap <= max_gap:
-
-            new_x = min(
-                cx,
-                x,
-            )
-
-            new_y = min(
-                cy,
-                y,
-            )
-
-            new_right = max(
-                cx + cw,
-                x + w,
-            )
-
-            new_bottom = max(
-                cy + ch,
-                y + h,
-            )
-
-            current = (
-                new_x,
-                new_y,
-                new_right - new_x,
-                new_bottom - new_y,
-            )
-
-        else:
-
-            merged.append(
-                current
-            )
-
-            current = box
-
-    merged.append(
-        current
-    )
-
-    return merged
-
-
 def detect_handwriting_lines(
     image: Image.Image,
 ) -> List[Image.Image]:
@@ -1396,8 +1284,7 @@ def detect_handwriting_lines(
     """
     Detect horizontal handwriting regions.
 
-    TrOCR is designed for line-level handwriting recognition,
-    so we create horizontal line crops.
+    TrOCR receives individual line crops.
     """
 
     rgb = np.array(
@@ -1470,10 +1357,7 @@ def detect_handwriting_lines(
 
             end = y
 
-            if (
-                end - start
-                >= 4
-            ):
+            if end - start >= 4:
 
                 regions.append(
                     (
@@ -1493,6 +1377,21 @@ def detect_handwriting_lines(
             )
         )
 
+    if not regions:
+        return []
+
+    median_height = max(
+        12,
+        int(
+            np.median(
+                [
+                    b - a
+                    for a, b in regions
+                ]
+            )
+        ),
+    )
+
     merged_regions = []
 
     for region in regions:
@@ -1511,22 +1410,13 @@ def detect_handwriting_lines(
             merged_regions[-1]
         )
 
-        gap = y1 - previous[1]
-
-        character_height = max(
-            12,
-            int(
-                np.median(
-                    [
-                        b[1] - b[0]
-                        for b in regions
-                    ]
-                )
-            ),
+        gap = (
+            y1
+            - previous[1]
         )
 
         if gap <= int(
-            character_height * 0.65
+            median_height * 0.65
         ):
 
             previous[1] = y2
@@ -1544,7 +1434,6 @@ def detect_handwriting_lines(
         line_height = y2 - y1
 
         if line_height < 8:
-
             continue
 
         padding_y = max(
@@ -1568,7 +1457,6 @@ def detect_handwriting_lines(
         ]
 
         if crop.size == 0:
-
             continue
 
         crop_gray = cv2.cvtColor(
@@ -1625,11 +1513,9 @@ def detect_handwriting_lines(
             ]
 
         if crop.shape[1] < 80:
-
             continue
 
         if crop.shape[0] < 20:
-
             continue
 
         line_images.append(
@@ -1642,7 +1528,7 @@ def detect_handwriting_lines(
 
 
 # =====================================================================
-# HANDWRITING FALLBACK SEGMENTATION
+# FALLBACK HANDWRITING SEGMENTATION
 # =====================================================================
 
 def create_fallback_handwriting_lines(
@@ -1704,7 +1590,10 @@ def create_fallback_handwriting_lines(
             if end - start >= 10:
 
                 regions.append(
-                    (start, end)
+                    (
+                        start,
+                        end,
+                    )
                 )
 
             start = None
@@ -1763,13 +1652,6 @@ def create_fallback_handwriting_lines(
 def prepare_trocr_line(
     image: Image.Image,
 ) -> Image.Image:
-
-    """
-    Prepare a single handwritten line for TrOCR.
-
-    We intentionally avoid aggressive thresholding because
-    TrOCR benefits from seeing the original handwriting strokes.
-    """
 
     image = image.convert(
         "RGB"
@@ -1830,6 +1712,25 @@ def load_handwriting_trocr():
             "pip install torch transformers sentencepiece"
         ) from e
 
+    if (
+        not FINE_TUNED_OCR_MODEL
+        or FINE_TUNED_OCR_MODEL.startswith(
+            "YOUR_HUGGINGFACE_"
+        )
+    ):
+
+        raise RuntimeError(
+            "\nNo Hugging Face TrOCR model has been configured.\n\n"
+            "Set FINE_TUNED_OCR_MODEL to the repository ID "
+            "of your fine-tuned TrOCR model.\n\n"
+            "Example:\n"
+            "FINE_TUNED_OCR_MODEL = "
+            "\"username/prescription-trocr\"\n\n"
+            "Do NOT use:\n"
+            "\"Kashaf23/clinical-prescription-biobert\"\n"
+            "because BioBERT is an NER model, not an OCR model."
+        )
+
     device = torch.device(
         "cuda"
         if torch.cuda.is_available()
@@ -1850,63 +1751,16 @@ def load_handwriting_trocr():
     )
 
     print(
-        f"\nModel path:\n"
+        f"\nHugging Face model:\n"
         f"{FINE_TUNED_OCR_MODEL}"
     )
 
-    # ---------------------------------------------------------------
-    # Check model directory
-    # ---------------------------------------------------------------
-
-    if not FINE_TUNED_OCR_MODEL.exists():
-
-        raise FileNotFoundError(
-            "\nFine-tuned OCR model was not found.\n\n"
-            f"Expected location:\n"
-            f"{FINE_TUNED_OCR_MODEL}\n\n"
-            "Make sure your project contains:\n\n"
-            "models/\n"
-            "└── fine_tuned_ocr/\n"
-            "    ├── config.json\n"
-            "    ├── model.safetensors\n"
-            "    ├── preprocessor_config.json\n"
-            "    ├── tokenizer.json\n"
-            "    └── tokenizer_config.json\n"
-        )
+    print(
+        f"\nDevice: {device}"
+    )
 
     # ---------------------------------------------------------------
-    # Required model files
-    # ---------------------------------------------------------------
-
-    required_files = [
-        "config.json",
-        "model.safetensors",
-        "preprocessor_config.json",
-        "tokenizer.json",
-        "tokenizer_config.json",
-    ]
-
-    missing_files = [
-        file
-        for file in required_files
-        if not (
-            FINE_TUNED_OCR_MODEL / file
-        ).exists()
-    ]
-
-    if missing_files:
-
-        raise FileNotFoundError(
-            "\nFine-tuned OCR model is incomplete.\n\n"
-            "Missing files:\n"
-            + "\n".join(
-                f"  - {file}"
-                for file in missing_files
-            )
-        )
-
-    # ---------------------------------------------------------------
-    # Load processor
+    # Load processor directly from Hugging Face
     # ---------------------------------------------------------------
 
     print(
@@ -1915,7 +1769,7 @@ def load_handwriting_trocr():
 
     processor = (
         TrOCRProcessor.from_pretrained(
-            str(FINE_TUNED_OCR_MODEL),
+            FINE_TUNED_OCR_MODEL,
             use_fast=False,
         )
     )
@@ -1925,7 +1779,7 @@ def load_handwriting_trocr():
     )
 
     # ---------------------------------------------------------------
-    # Load fine-tuned model
+    # Load model directly from Hugging Face
     # ---------------------------------------------------------------
 
     print(
@@ -1934,7 +1788,7 @@ def load_handwriting_trocr():
 
     model = (
         VisionEncoderDecoderModel.from_pretrained(
-            str(FINE_TUNED_OCR_MODEL)
+            FINE_TUNED_OCR_MODEL
         )
     )
 
@@ -1953,7 +1807,7 @@ def load_handwriting_trocr():
     )
 
     print(
-        f"✓ Local model: "
+        f"✓ Hugging Face model: "
         f"{FINE_TUNED_OCR_MODEL}"
     )
 
@@ -2005,11 +1859,79 @@ def recognize_handwriting_line(
         skip_special_tokens=True,
     )[0]
 
-    text = normalize_ocr_text(
+    return normalize_ocr_text(
         text
     )
 
-    return text
+
+# =====================================================================
+# REPETITION / GARBAGE
+# =====================================================================
+
+def repetition_ratio(
+    text: str,
+) -> float:
+
+    words = [
+        normalize_word(w)
+        for w in text.split()
+        if normalize_word(w)
+    ]
+
+    if len(words) < 4:
+        return 0.0
+
+    counts = {}
+
+    for word in words:
+
+        counts[word] = (
+            counts.get(word, 0)
+            + 1
+        )
+
+    repeated = sum(
+        count - 1
+        for count in counts.values()
+        if count > 1
+    )
+
+    return (
+        repeated
+        / len(words)
+    )
+
+
+def garbage_character_ratio(
+    text: str,
+) -> float:
+
+    if not text:
+        return 1.0
+
+    allowed = 0
+
+    total = 0
+
+    for char in text:
+
+        if char.isspace():
+            continue
+
+        total += 1
+
+        if (
+            char.isalpha()
+            or char.isdigit()
+        ):
+            allowed += 1
+
+    if total == 0:
+        return 1.0
+
+    return 1.0 - (
+        allowed / total
+    )
 
 
 # =====================================================================
@@ -2021,13 +1943,11 @@ def handwriting_line_quality(
 ) -> float:
 
     if not text:
-
         return 0.0
 
     words = text.split()
 
     if not words:
-
         return 0.0
 
     normalized_words = [
@@ -2067,7 +1987,7 @@ def handwriting_line_quality(
 
 
 # =====================================================================
-# HANDWRITING TEXT CLEANUP
+# HANDWRITING CLEANUP
 # =====================================================================
 
 def clean_handwriting_text(
@@ -2075,7 +1995,6 @@ def clean_handwriting_text(
 ) -> str:
 
     if not text:
-
         return ""
 
     lines = []
@@ -2085,14 +2004,12 @@ def clean_handwriting_text(
         line = raw_line.strip()
 
         if not line:
-
             continue
 
         if re.fullmatch(
             r"(.)\1{3,}",
             line,
         ):
-
             continue
 
         words = line.split()
@@ -2124,7 +2041,6 @@ def clean_handwriting_text(
                     / len(normalized)
                     > 0.70
                 ):
-
                     continue
 
         lines.append(
@@ -2137,7 +2053,7 @@ def clean_handwriting_text(
 
 
 # =====================================================================
-# HANDWRITING HALLUCINATION FILTER
+# HALLUCINATION FILTER
 # =====================================================================
 
 HALLUCINATION_PHRASES = [
@@ -2161,83 +2077,11 @@ HALLUCINATION_PHRASES = [
 ]
 
 
-def repetition_ratio(
-    text: str,
-) -> float:
-
-    words = [
-        normalize_word(w)
-        for w in text.split()
-        if normalize_word(w)
-    ]
-
-    if len(words) < 4:
-
-        return 0.0
-
-    counts = {}
-
-    for word in words:
-
-        counts[word] = (
-            counts.get(word, 0)
-            + 1
-        )
-
-    repeated = sum(
-        count - 1
-        for count in counts.values()
-        if count > 1
-    )
-
-    return (
-        repeated
-        / len(words)
-    )
-
-
-def garbage_character_ratio(
-    text: str,
-) -> float:
-
-    if not text:
-
-        return 1.0
-
-    allowed = 0
-
-    total = 0
-
-    for char in text:
-
-        if char.isspace():
-
-            continue
-
-        total += 1
-
-        if (
-            char.isalpha()
-            or char.isdigit()
-        ):
-
-            allowed += 1
-
-    if total == 0:
-
-        return 1.0
-
-    return 1.0 - (
-        allowed / total
-    )
-
-
 def hallucination_score(
     text: str,
 ) -> float:
 
     if not text:
-
         return 1.0
 
     normalized = text.lower()
@@ -2262,22 +2106,18 @@ def hallucination_score(
     )
 
     if rep > 0.60:
-
         score += 0.35
 
     elif rep > 0.40:
-
         score += 0.25
 
     elif rep > 0.25:
-
         score += 0.12
 
     if re.search(
         r"(.)\1{4,}",
         normalized,
     ):
-
         score += 0.25
 
     words = normalized.split()
@@ -2293,11 +2133,9 @@ def hallucination_score(
         )
 
         if long_tokens >= 2:
-
             score += 0.30
 
         elif long_tokens == 1:
-
             score += 0.15
 
     return max(
@@ -2390,7 +2228,6 @@ def prescription_context_score(
     ]
 
     if not words:
-
         return 0.0
 
     context_hits = sum(
@@ -2576,7 +2413,7 @@ def run_handwriting_line_pipeline(
         )
 
         print(
-            "Using the largest 30 regions."
+            "Using the first 30 regions."
         )
 
         lines = lines[:30]
@@ -2633,13 +2470,11 @@ def run_handwriting_line_pipeline(
             f"{quality:.3f}"
         )
 
-        if text:
+        if text and quality >= 0.20:
 
-            if quality >= 0.20:
-
-                recognized_lines.append(
-                    text
-                )
+            recognized_lines.append(
+                text
+            )
 
     combined = "\n".join(
         recognized_lines
@@ -2731,7 +2566,11 @@ def extract_text_handwriting(
     )
 
     print(
-        "✓ Local fine-tuned TrOCR is the primary handwriting recognizer."
+        "✓ Fine-tuned TrOCR is the handwriting recognizer."
+    )
+
+    print(
+        f"✓ OCR model: {FINE_TUNED_OCR_MODEL}"
     )
 
     # ---------------------------------------------------------------
@@ -2791,7 +2630,7 @@ def extract_text_handwriting(
     )
 
     # ---------------------------------------------------------------
-    # LOAD LOCAL FINE-TUNED MODEL
+    # LOAD MODEL
     # ---------------------------------------------------------------
 
     try:
@@ -2823,7 +2662,10 @@ def extract_text_handwriting(
                 - start
             ),
             quality_score=0.0,
-            preprocessing="fine-tuned handwriting model loading failed",
+            preprocessing=(
+                "fine-tuned handwriting model "
+                "loading failed"
+            ),
             reliability="failed",
         )
 
@@ -2862,12 +2704,15 @@ def extract_text_handwriting(
                 - start
             ),
             quality_score=0.0,
-            preprocessing="line-level fine-tuned TrOCR failed",
+            preprocessing=(
+                "line-level fine-tuned "
+                "TrOCR failed"
+            ),
             reliability="failed",
         )
 
     # ---------------------------------------------------------------
-    # RAW / COMBINED OCR
+    # OUTPUT
     # ---------------------------------------------------------------
 
     print(
@@ -2920,7 +2765,7 @@ def extract_text_handwriting(
     )
 
     print(
-        f"  Model path: "
+        f"  Hugging Face model: "
         f"{FINE_TUNED_OCR_MODEL}"
     )
 
@@ -3060,7 +2905,7 @@ def extract_text_handwriting(
     )
 
     print(
-        f"Model path: "
+        f"Hugging Face model: "
         f"{FINE_TUNED_OCR_MODEL}"
     )
 
@@ -3099,7 +2944,7 @@ def extract_text_handwriting(
 
 
 # =====================================================================
-# OPTIONAL DONUT HANDWRITING MODEL
+# OPTIONAL DONUT
 # =====================================================================
 
 def load_prescription_handwriting_model():
@@ -3117,7 +2962,7 @@ def load_prescription_handwriting_model():
 
         raise RuntimeError(
             "\nRequired packages are missing.\n\n"
-            "Install them with:\n"
+            "Install with:\n"
             "pip install torch transformers sentencepiece"
         ) from e
 
@@ -3235,7 +3080,7 @@ def run_prescription_ocr(
 
 
 # =====================================================================
-# OPTIONAL MEDICAL TROCR
+# OPTIONAL MEDICAL TrOCR
 # =====================================================================
 
 def load_medical_trocr():
@@ -3386,7 +3231,7 @@ def run_grounded_ner(
     if extract_grounded_entities is None:
 
         print(
-            "\n⚠ ner_highlighter could not be imported."
+            "\n⚠ src.ner_highlighter could not be imported."
         )
 
         print(
@@ -3410,9 +3255,7 @@ def run_grounded_ner(
         f"{len(entities)}"
     )
 
-    if (
-        highlight_terminal is not None
-    ):
+    if highlight_terminal is not None:
 
         print(
             "\n"
@@ -3546,7 +3389,7 @@ def extract_text(
         )
 
     # ===============================================================
-    # TROCR
+    # MEDICAL TROCR
     # ===============================================================
 
     if engine == "trocr":
