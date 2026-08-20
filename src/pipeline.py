@@ -283,6 +283,52 @@ class PipelineResult:
 
 
 # =====================================================================
+# TEXT PREPROCESSING - FIX FOR DIFFERENT INPUT FORMATS
+# =====================================================================
+
+def preprocess_prescription_text(text: str) -> str:
+    """
+    Preprocess prescription text to improve entity extraction.
+    Handles different text formats and adds structure.
+    """
+    if not text:
+        return text
+    
+    # Remove extra whitespace
+    text = re.sub(r'\s+', ' ', text).strip()
+    
+    # Check if text already has Rx or structured format
+    has_rx = re.search(r'Rx|Prescription|orders', text, re.IGNORECASE)
+    has_medication = re.search(r'\b(?:mg|mcg|ml|g|iu|tablet|capsule|take|daily)\b', text, re.IGNORECASE)
+    
+    # If no Rx prefix but has medication patterns, add structure
+    if not has_rx and has_medication:
+        # Try to identify medication lines
+        lines = text.split('. ')
+        if len(lines) > 1:
+            # Look for lines that contain medication patterns
+            med_lines = []
+            for line in lines:
+                if re.search(r'\b(?:mg|mcg|ml|take|daily|tablet|capsule|prescribed)\b', line, re.IGNORECASE):
+                    med_lines.append(line)
+            
+            if med_lines:
+                # Create structured format
+                structured = "Rx:\n"
+                for i, line in enumerate(med_lines, 1):
+                    structured += f"{i}) {line}\n"
+                text = structured
+    
+    # Ensure medication instructions have proper separators
+    text = re.sub(r'(?<=mg|mcg|ml|g|iu|tablet|capsule)\s+[-–]\s+', '\n- ', text, flags=re.IGNORECASE)
+    
+    # Add "Take" prefix if missing for frequency patterns
+    text = re.sub(r'(\d+\s*mg)\s+(once|twice|three)\s+daily', r'\1 - Take \2 daily', text, flags=re.IGNORECASE)
+    
+    return text
+
+
+# =====================================================================
 # SAFE JSON LOADER
 # =====================================================================
 
@@ -2098,6 +2144,13 @@ def run_pipeline(
     print(
         f"Input length: {len(source_text)} characters"
     )
+
+    # ================================================================
+    # STEP 1.5 — PREPROCESS TEXT (FIX FOR DIFFERENT FORMATS)
+    # ================================================================
+
+    source_text = preprocess_prescription_text(source_text)
+    print(f"📝 Preprocessed text: {source_text[:100]}..." if len(source_text) > 100 else f"📝 Preprocessed text: {source_text}")
 
     # ================================================================
     # STEP 2 — MODEL SELECTION
