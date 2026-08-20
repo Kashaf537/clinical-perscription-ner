@@ -283,13 +283,14 @@ class PipelineResult:
 
 
 # =====================================================================
-# TEXT PREPROCESSING - FIX FOR DIFFERENT INPUT FORMATS
+# TEXT PREPROCESSING - FIX FOR DIFFERENT INPUT FORMATS (NO REGEX ERRORS)
 # =====================================================================
 
 def preprocess_prescription_text(text: str) -> str:
     """
     Preprocess prescription text to improve entity extraction.
     Handles different text formats and adds structure.
+    NO REGEX LOOK-BEHIND ERRORS - uses simple string operations.
     """
     if not text:
         return text
@@ -319,8 +320,13 @@ def preprocess_prescription_text(text: str) -> str:
                     structured += f"{i}) {line}\n"
                 text = structured
     
-    # Ensure medication instructions have proper separators
-    text = re.sub(r'(?<=mg|mcg|ml|g|iu|tablet|capsule)\s+[-–]\s+', '\n- ', text, flags=re.IGNORECASE)
+    # FIXED: Use simple string replacement without variable-width look-behind
+    # Replace patterns like "500 mg -" with "500 mg\n- "
+    # First, handle patterns with a space after the unit
+    text = re.sub(r'(mg|mcg|ml|g|iu|tablet|capsule)\s+[-–]\s+', r'\1\n- ', text, flags=re.IGNORECASE)
+    
+    # Also handle patterns without a space after the unit (e.g., "500mg -")
+    text = re.sub(r'(mg|mcg|ml|g|iu|tablet|capsule)[-–]\s+', r'\1\n- ', text, flags=re.IGNORECASE)
     
     # Add "Take" prefix if missing for frequency patterns
     text = re.sub(r'(\d+\s*mg)\s+(once|twice|three)\s+daily', r'\1 - Take \2 daily', text, flags=re.IGNORECASE)
@@ -2146,7 +2152,7 @@ def run_pipeline(
     )
 
     # ================================================================
-    # STEP 1.5 — PREPROCESS TEXT (FIX FOR DIFFERENT FORMATS)
+    # STEP 1.5 — PREPROCESS TEXT (FIX FOR DIFFERENT FORMATS - NO REGEX ERRORS)
     # ================================================================
 
     source_text = preprocess_prescription_text(source_text)
