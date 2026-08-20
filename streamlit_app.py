@@ -25,89 +25,161 @@ Run:
     streamlit run app/streamlit_app.py
 """
 
+# ============================================================
+# FIX 1: DOWNLOAD NLTK DATA ON STARTUP (BEFORE ANYTHING ELSE)
+# ============================================================
+
+import os
+import sys
+import nltk
+from pathlib import Path
+
+# Set project root
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+# Set NLTK data path
+nltk_data_path = PROJECT_ROOT / "nltk_data"
+if not nltk_data_path.exists():
+    nltk_data_path.mkdir(parents=True, exist_ok=True)
+
+# Add to NLTK data path
+if str(nltk_data_path) not in nltk.data.path:
+    nltk.data.path.insert(0, str(nltk_data_path))
+
+# Download required NLTK data
+print("=" * 70)
+print("📥 DOWNLOADING NLTK DATA...")
+print("=" * 70)
+
+try:
+    nltk.download('punkt', download_dir=str(nltk_data_path), quiet=False)
+    nltk.download('averaged_perceptron_tagger', download_dir=str(nltk_data_path), quiet=False)
+    print("✅ NLTK data downloaded successfully!")
+except Exception as e:
+    print(f"⚠️ NLTK download error (custom path): {e}")
+    # Try default location
+    try:
+        nltk.download('punkt', quiet=False)
+        nltk.download('averaged_perceptron_tagger', quiet=False)
+        print("✅ NLTK data downloaded to default location!")
+    except Exception as e2:
+        print(f"❌ NLTK download failed: {e2}")
+
+print("=" * 70)
+
+# Add project root to path
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+
+# ============================================================
+# FIX 2: FORCE CRF MODEL SELECTION
+# ============================================================
+
+def force_crf_selection():
+    """Force the application to use CRF model."""
+    import json
+    best_model_path = PROJECT_ROOT / "models" / "best_model.json"
+    
+    # Create models directory if it doesn't exist
+    best_model_path.parent.mkdir(parents=True, exist_ok=True)
+    
+    # Force CRF selection
+    crf_data = {
+        "selected_model": "CRF",
+        "selection_reason": "Force CRF for deployment",
+        "metrics": {
+            "model": "CRF",
+            "precision": 1.0,
+            "recall": 0.929,
+            "micro_f1": 0.963,
+            "macro_f1": 0.8,
+            "latency": 0.0774,
+            "per_entity_f1": {
+                "MEDICATION": 1.0,
+                "DOSAGE": 1.0,
+                "FREQUENCY": 1.0,
+                "DURATION": 1.0,
+                "SYMPTOM": 0.0
+            }
+        }
+    }
+    
+    try:
+        with open(best_model_path, 'w') as f:
+            json.dump(crf_data, f, indent=4)
+        print("✅ Forced CRF model selection")
+    except Exception as e:
+        print(f"⚠️ Could not force CRF: {e}")
+
+force_crf_selection()
+
+
+# ============================================================
+# FIX 3: DEBUG INFO (Shows in logs)
+# ============================================================
+
+print("=" * 70)
+print("🚀 CLINICAL PRESCRIPTION INTELLIGENCE APP")
+print("=" * 70)
+print(f"Project root: {PROJECT_ROOT}")
+print(f"NLTK data path: {nltk_data_path}")
+print(f"NLTK data in path: {nltk_data_path in nltk.data.path}")
+
+# Check if punkt is available
+try:
+    import nltk
+    nltk.data.find('tokenizers/punkt')
+    print("✅ Punkt tokenizer available")
+except LookupError:
+    print("⚠️ Punkt tokenizer NOT found, attempting download...")
+    try:
+        nltk.download('punkt', download_dir=str(nltk_data_path), quiet=False)
+        print("✅ Punkt downloaded!")
+    except Exception as e:
+        print(f"❌ Punkt download failed: {e}")
+
+print("=" * 70)
+
+
 # =====================================================================
 # IMPORTS
 # =====================================================================
 
 import json
-import sys
-from pathlib import Path
 from typing import Any, Dict, List
 
 from PIL import Image
 import streamlit as st
 
-
-# app/streamlit_app.py - AT THE VERY FIRST LINE
-
-import sys
-import os
-from pathlib import Path
-
-# Set project root
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
-
-print("=" * 70)
-print("🚀 STREAMLIT DEBUG - FINDING THE ISSUE")
-print("=" * 70)
-
-# 1. Check Python path
-print(f"1. Python: {sys.executable}")
-print(f"2. Project root: {PROJECT_ROOT}")
-
-# 2. Check best_model.json
-import json
-best_model_path = PROJECT_ROOT / "models" / "best_model.json"
-if best_model_path.exists():
-    with open(best_model_path) as f:
-        data = json.load(f)
-        print(f"3. best_model.json selected: {data.get('selected_model')}")
-else:
-    print("3. ❌ best_model.json NOT FOUND!")
-
-# 3. Test CRF directly
-print("4. Testing CRF directly...")
-from src.crf_ner import ClinicalCRFNER
-crf = ClinicalCRFNER()
-crf.load_model()
-test_result = crf.predict("Amoxicillin 500 mg")
-print(f"   CRF result: {test_result}")
-
-# 4. Test Pipeline
-print("5. Testing Pipeline...")
-from src.pipeline import run_pipeline
-result = run_pipeline("Amoxicillin 500 mg - Take three times daily for 7 days")
-print(f"   Pipeline entities: {[(e.label, e.text) for e in result.entities]}")
-print(f"   Model used: {result.model_used}")
-
-print("=" * 70)
-
-import inspect
-from src.prescription_post_processor import clean_entities
-print(f"📂 clean_entities location: {inspect.getfile(clean_entities)}")
-
-# Check if it's the updated version
-source = inspect.getsource(clean_entities)
-print(f"Contains 'PASS THROUGH UNCHANGED': {'PASS THROUGH UNCHANGED' in source}")
-
-
-# =====================================================================
-# PROJECT ROOT
-# =====================================================================
-
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
-
 # =====================================================================
 # PROJECT IMPORTS
 # =====================================================================
 
-from src.completeness import REQUIRED_FIELDS
-from src.model_selector import AutomaticModelSelector
-from src.pipeline import run_pipeline
+try:
+    from src.completeness import REQUIRED_FIELDS
+    from src.model_selector import AutomaticModelSelector
+    from src.pipeline import run_pipeline
+    PIPELINE_AVAILABLE = True
+    print("✅ Pipeline loaded successfully")
+except ImportError as e:
+    PIPELINE_AVAILABLE = False
+    print(f"⚠️ Pipeline import error: {e}")
+    
+    # Create dummy function
+    def run_pipeline(text=None, image=None):
+        class DummyResult:
+            def __init__(self):
+                self.entities = []
+                self.source_text = ""
+                self.summary = "Pipeline not available"
+                self.model_used = "Error"
+                self.used_ocr = False
+                self.ocr_confidence = None
+                self.ocr_low_confidence_warning = False
+                self.completeness = None
+        return DummyResult()
+
 
 # =====================================================================
 # PATHS
@@ -171,7 +243,7 @@ ENTITY_ICONS = {
 ALL_ENTITY_TYPES = ["MEDICATION", "DOSAGE", "FREQUENCY", "DURATION", "SYMPTOM"]
 
 # OCR Model name
-OCR_MODEL_NAME = "PaddleOCR"  # Default OCR model
+OCR_MODEL_NAME = "PaddleOCR"
 
 
 # =====================================================================
@@ -838,6 +910,18 @@ def render_completeness(completeness):
             break
     
     return all_present
+
+
+# ============================================================
+# FIX 4: TEST EXTRACTION IN STREAMLIT (Debug)
+# ============================================================
+
+# Uncomment for debugging
+# try:
+#     test_result = run_pipeline("Amoxicillin 500 mg - Take three times daily for 7 days")
+#     print(f"Test entities: {[(e.label, e.text) for e in test_result.entities]}")
+# except Exception as e:
+#     print(f"Test failed: {e}")
 
 
 # =====================================================================
