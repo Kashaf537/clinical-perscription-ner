@@ -659,7 +659,7 @@ def extract_durations_from_text(text: str) -> List[str]:
 
 
 def clean_entities(entities: List[Entity]) -> List[Entity]:
-    """Clean entities by removing garbage and duplicates."""
+    """Clean entities by removing ONLY garbage - KEEP all valid MEDICATION and DOSAGE."""
     cleaned = []
     seen = set()
     
@@ -670,10 +670,10 @@ def clean_entities(entities: List[Entity]) -> List[Entity]:
             continue
         
         # ============================================================
-        # MEDICATION - PASS THROUGH WITH MINIMAL CLEANING
+        # MEDICATION - PASS THROUGH UNCHANGED (Only remove exact garbage matches)
         # ============================================================
         if entity.label == "MEDICATION":
-            # Only skip if it's explicitly garbage (exact match)
+            # ONLY skip exact garbage matches
             garbage_meds = ['tablets', 'capsules', 'tablet', 'capsule', 'tab', 'cap', 'nsaid', 'drug']
             if text.lower() in garbage_meds:
                 continue
@@ -682,22 +682,15 @@ def clean_entities(entities: List[Entity]) -> List[Entity]:
             if re.match(r'^[\d\s|]+$', text):
                 continue
             
-            # Clean medication name (only remove prefixes, keep the name)
-            clean_text = clean_medication_name(text)
-            
-            # If cleaning removed everything or left just 1 char, skip
-            if not clean_text or len(clean_text) <= 1:
-                continue
-            
-            # Keep the medication - DON'T filter based on content
-            key = (entity.label, clean_text.lower())
+            # KEEP THE MEDICATION AS-IS - NO MODIFICATION
+            key = (entity.label, text.lower())
             if key not in seen:
                 seen.add(key)
-                cleaned.append(make_entity(clean_text, entity.label))
+                cleaned.append(make_entity(text, entity.label))
             continue
         
         # ============================================================
-        # DOSAGE
+        # DOSAGE - Only filter obvious garbage
         # ============================================================
         if entity.label == "DOSAGE":
             if is_garbage_dosage(text):
