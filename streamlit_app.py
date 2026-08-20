@@ -37,6 +37,61 @@ from typing import Any, Dict, List
 from PIL import Image
 import streamlit as st
 
+
+# app/streamlit_app.py - AT THE VERY FIRST LINE
+
+import sys
+import os
+from pathlib import Path
+
+# Set project root
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_ROOT))
+
+print("=" * 70)
+print("🚀 STREAMLIT DEBUG - FINDING THE ISSUE")
+print("=" * 70)
+
+# 1. Check Python path
+print(f"1. Python: {sys.executable}")
+print(f"2. Project root: {PROJECT_ROOT}")
+
+# 2. Check best_model.json
+import json
+best_model_path = PROJECT_ROOT / "models" / "best_model.json"
+if best_model_path.exists():
+    with open(best_model_path) as f:
+        data = json.load(f)
+        print(f"3. best_model.json selected: {data.get('selected_model')}")
+else:
+    print("3. ❌ best_model.json NOT FOUND!")
+
+# 3. Test CRF directly
+print("4. Testing CRF directly...")
+from src.crf_ner import ClinicalCRFNER
+crf = ClinicalCRFNER()
+crf.load_model()
+test_result = crf.predict("Amoxicillin 500 mg")
+print(f"   CRF result: {test_result}")
+
+# 4. Test Pipeline
+print("5. Testing Pipeline...")
+from src.pipeline import run_pipeline
+result = run_pipeline("Amoxicillin 500 mg - Take three times daily for 7 days")
+print(f"   Pipeline entities: {[(e.label, e.text) for e in result.entities]}")
+print(f"   Model used: {result.model_used}")
+
+print("=" * 70)
+
+import inspect
+from src.prescription_post_processor import clean_entities
+print(f"📂 clean_entities location: {inspect.getfile(clean_entities)}")
+
+# Check if it's the updated version
+source = inspect.getsource(clean_entities)
+print(f"Contains 'PASS THROUGH UNCHANGED': {'PASS THROUGH UNCHANGED' in source}")
+
+
 # =====================================================================
 # PROJECT ROOT
 # =====================================================================
