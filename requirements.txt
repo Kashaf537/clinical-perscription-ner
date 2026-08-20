@@ -50,3 +50,6 @@ regex>=2023.0.0
 # For visualization in evaluation
 matplotlib>=3.7.0
 
+transformers
+torch
+huggingface_hub
