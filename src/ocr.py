@@ -60,12 +60,41 @@ import platform
 import re
 import time
 
-import cv2
+# =====================================================================
+# OPENCV LAZY LOADING - FIX FOR DEPLOYMENT
+# =====================================================================
+
+# Try to import cv2, but don't fail if not available
+try:
+    import cv2
+    HAS_CV2 = True
+except ImportError:
+    HAS_CV2 = False
+    print("⚠️ OpenCV not available. Install opencv-python-headless for full functionality.")
+    
+    # Create a dummy cv2 module to prevent AttributeErrors
+    class DummyCV2:
+        def __getattr__(self, name):
+            return lambda *args, **kwargs: None
+    
+    cv2 = DummyCV2()
+
 import numpy as np
 
 from PIL import Image
 
-import pytesseract
+# =====================================================================
+# TESSERACT CONFIGURATION
+# =====================================================================
+
+# Try to import pytesseract with fallback
+try:
+    import pytesseract
+    HAS_TESSERACT = True
+except ImportError:
+    HAS_TESSERACT = False
+    pytesseract = None
+    print("⚠️ Tesseract not available. OCR will not work.")
 
 
 # =====================================================================
@@ -87,7 +116,7 @@ except ImportError:
 # TESSERACT CONFIGURATION
 # =====================================================================
 
-if platform.system() == "Windows":
+if HAS_TESSERACT and platform.system() == "Windows":
 
     _common_paths = [
         r"C:\Program Files\Tesseract-OCR\tesseract.exe",
@@ -102,8 +131,7 @@ if platform.system() == "Windows":
             pytesseract.pytesseract.tesseract_cmd = _path
             break
 
-else:
-
+elif HAS_TESSERACT:
     # Linux/macOS
     pytesseract.pytesseract.tesseract_cmd = "tesseract"
 
@@ -154,7 +182,6 @@ FINE_TUNED_OCR_MODEL = os.getenv(
 # =====================================================================
 
 # BioBERT belongs to the NER pipeline.
-#
 # It is intentionally kept separate from OCR.
 
 NER_MODEL = (
@@ -266,27 +293,30 @@ class ImageQuality:
 def assess_image_quality(
     image: Image.Image,
 ) -> ImageQuality:
-
+    """Assess image quality using OpenCV (if available)."""
+    
     img = np.array(
         image.convert("L")
     )
 
     height, width = img.shape
-
-    blur_score = float(
-        cv2.Laplacian(
-            img,
-            cv2.CV_64F,
-        ).var()
-    )
-
-    brightness = float(
-        np.mean(img)
-    )
-
-    contrast = float(
-        np.std(img)
-    )
+    
+    # Default values if cv2 not available
+    blur_score = 0.0
+    brightness = float(np.mean(img))
+    contrast = float(np.std(img))
+    
+    # Only compute blur score if cv2 is available
+    if HAS_CV2:
+        try:
+            blur_score = float(
+                cv2.Laplacian(
+                    img,
+                    cv2.CV_64F,
+                ).var()
+            )
+        except Exception:
+            blur_score = 0.0
 
     min_dimension = min(
         width,
@@ -700,13 +730,21 @@ def text_quality_score(
 
 
 # =====================================================================
-# TESSERACT OCR
+# TESSERACT OCR FUNCTIONS (Only if tesseract is available)
 # =====================================================================
+
+def _cv2_available():
+    """Check if OpenCV is available."""
+    return HAS_CV2
+
 
 def upscale_image(
     gray: np.ndarray,
 ) -> np.ndarray:
-
+    """Upscale image using OpenCV (if available)."""
+    if not HAS_CV2:
+        return gray
+        
     height, width = gray.shape
 
     if width < 800:
@@ -733,7 +771,8 @@ def upscale_image(
 def create_ocr_variants(
     image: Image.Image,
 ) -> List[Tuple[str, Image.Image]]:
-
+    """Create OCR variants using OpenCV (if available)."""
+    
     gray = np.array(
         image.convert("L")
     )
@@ -743,6 +782,16 @@ def create_ocr_variants(
     )
 
     variants = []
+    
+    # If OpenCV not available, just return the original image
+    if not HAS_CV2:
+        variants.append(
+            (
+                "grayscale + upscale",
+                Image.fromarray(gray),
+            )
+        )
+        return variants
 
     clean = cv2.normalize(
         gray,
@@ -814,6 +863,17 @@ def run_tesseract_variant(
     psm: int,
     preprocessing: str,
 ) -> OCRResult:
+    """Run Tesseract on a single variant."""
+    
+    if not HAS_TESSERACT or pytesseract is None:
+        return OCRResult(
+            text="",
+            mean_confidence=0.0,
+            n_words=0,
+            engine="tesseract_unavailable",
+            preprocessing=preprocessing,
+            reliability="failed",
+        )
 
     start = time.perf_counter()
 
@@ -1077,6 +1137,17 @@ def select_best_candidate(
 def extract_text_tesseract_robust(
     image: Image.Image,
 ) -> OCRResult:
+    """Extract text using Tesseract with multiple preprocessing variants."""
+    
+    if not HAS_TESSERACT or pytesseract is None:
+        return OCRResult(
+            text="",
+            mean_confidence=0.0,
+            n_words=0,
+            engine="tesseract_unavailable",
+            reliability="failed",
+            quality_score=0.0,
+        )
 
     start = time.perf_counter()
 
@@ -1166,7 +1237,8 @@ def extract_text_tesseract_robust(
 def safe_ocr(
     image: Image.Image,
 ) -> OCRResult:
-
+    """Run OCR with quality check."""
+    
     quality = assess_image_quality(
         image
     )
@@ -1280,12 +1352,14 @@ def prepare_handwriting_image(
 def detect_handwriting_lines(
     image: Image.Image,
 ) -> List[Image.Image]:
-
     """
-    Detect horizontal handwriting regions.
-
-    TrOCR receives individual line crops.
+    Detect horizontal handwriting regions using OpenCV (if available).
     """
+    
+    # If OpenCV not available, return empty list
+    if not HAS_CV2:
+        print("⚠️ OpenCV not available for handwriting line detection.")
+        return []
 
     rgb = np.array(
         image.convert("RGB")
@@ -1534,25 +1608,37 @@ def detect_handwriting_lines(
 def create_fallback_handwriting_lines(
     image: Image.Image,
 ) -> List[Image.Image]:
-
+    """Fallback handwriting line detection using PIL (no OpenCV)."""
+    
+    # Convert to numpy array for processing
     rgb = np.array(
         image.convert("RGB")
     )
-
+    
     height, width, _ = rgb.shape
+    
+    # Simple threshold using PIL if cv2 not available
+    if not HAS_CV2:
+        # Convert to grayscale using PIL
+        gray_img = image.convert("L")
+        gray = np.array(gray_img)
+        
+        # Simple Otsu-like threshold
+        threshold_value = np.mean(gray) + np.std(gray)
+        binary = (gray < threshold_value).astype(np.uint8) * 255
+    else:
+        gray = cv2.cvtColor(
+            rgb,
+            cv2.COLOR_RGB2GRAY,
+        )
 
-    gray = cv2.cvtColor(
-        rgb,
-        cv2.COLOR_RGB2GRAY,
-    )
-
-    binary = cv2.threshold(
-        gray,
-        0,
-        255,
-        cv2.THRESH_BINARY_INV
-        + cv2.THRESH_OTSU,
-    )[1]
+        binary = cv2.threshold(
+            gray,
+            0,
+            255,
+            cv2.THRESH_BINARY_INV
+            + cv2.THRESH_OTSU,
+        )[1]
 
     row_pixels = np.sum(
         binary > 0,
