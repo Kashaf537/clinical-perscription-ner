@@ -1,38 +1,35 @@
 """
-BioBERT Clinical NER - Load Trained Model
-==========================================
+BioBERT Clinical NER - Hugging Face Inference
+==============================================
 
-This script loads the BioBERT model that was already fine-tuned
-on Google Colab.
+Loads the fine-tuned clinical BioBERT model directly from Hugging Face:
 
-The trained model must be located at:
+    Kashaf23/clinical-prescription-biobert
 
-    models/biobert_model/
+This script DOES NOT train the model.
 
-Expected files:
-
-    config.json
-    model.safetensors OR pytorch_model.bin
-    tokenizer_config.json
-    special_tokens_map.json
-    vocab.txt
-    label_maps.pkl
-
-The model was trained for the following entities:
-
+Supported entities:
     MEDICATION
     DOSAGE
     FREQUENCY
     DURATION
     SYMPTOM
 
-This script DOES NOT retrain BioBERT.
+Public interface used by pipeline.py:
 
-It loads the trained model and performs NER prediction.
+    BioBERTNER()
+    BioBERTNER.load_model()
+    BioBERTNER.predict(text)
+    BioBERTNER.extract_entities(text)
+
+The pipeline can therefore remain model-independent.
 """
 
+# =====================================================================
+# IMPORTS
+# =====================================================================
+
 import sys
-import pickle
 import warnings
 from pathlib import Path
 
@@ -45,18 +42,17 @@ warnings.filterwarnings("ignore")
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
-sys.path.insert(0, str(PROJECT_ROOT))
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 
 # =====================================================================
-# TRAINED MODEL PATH
+# HUGGING FACE MODEL
 # =====================================================================
 
-MODEL_PATH = (
-    PROJECT_ROOT
-    / "models"
-    / "biobert_model"
-)
+MODEL_NAME = "Kashaf23/clinical-prescription-biobert"
+
+MAX_LENGTH = 256
 
 
 # =====================================================================
@@ -66,8 +62,8 @@ MODEL_PATH = (
 import torch
 
 from transformers import (
-    BertTokenizer,
-    BertForTokenClassification,
+    AutoTokenizer,
+    AutoModelForTokenClassification,
 )
 
 
@@ -79,143 +75,38 @@ class BioBERTNER:
 
     def __init__(
         self,
-        model_path=MODEL_PATH,
-        max_length=256,
+        model_name=MODEL_NAME,
+        max_length=MAX_LENGTH,
     ):
 
-        self.model_path = Path(model_path)
-
+        self.model_name = model_name
         self.max_length = max_length
 
         self.tokenizer = None
         self.model = None
 
-        self.label2id = None
-        self.id2label = None
+        self.device = None
+
+        self.label2id = {}
+        self.id2label = {}
+
+        self.loaded = False
 
 
-    # -----------------------------------------------------------------
-    # LOAD TRAINED MODEL
-    # -----------------------------------------------------------------
+    # =================================================================
+    # LOAD MODEL
+    # =================================================================
 
     def load_model(self):
 
         print("\n" + "=" * 70)
-        print("LOADING TRAINED BIOBERT MODEL")
+        print("LOADING FINE-TUNED BIOBERT MODEL")
         print("=" * 70)
 
         print(
-            f"\nModel path:\n{self.model_path}"
+            f"\nHugging Face model:\n"
+            f"{self.model_name}"
         )
-
-
-        # -------------------------------------------------------------
-        # CHECK MODEL DIRECTORY
-        # -------------------------------------------------------------
-
-        if not self.model_path.exists():
-
-            raise FileNotFoundError(
-                f"\nBioBERT model directory does not exist:\n"
-                f"{self.model_path}\n\n"
-                f"Copy your trained 'biobert_model' folder "
-                f"from Google Colab into:\n"
-                f"{PROJECT_ROOT / 'models'}"
-            )
-
-
-        # -------------------------------------------------------------
-        # CHECK REQUIRED FILES
-        # -------------------------------------------------------------
-
-        required_files = [
-            "config.json",
-            "model.safetensors",
-            "tokenizer_config.json",
-            "tokenizer.json",
-            "label_maps.pkl",
-        ]
-
-        for filename in required_files:
-
-            file_path = (
-                self.model_path / filename
-            )
-
-            if not file_path.exists():
-
-                raise FileNotFoundError(
-                    f"\nRequired model file missing:\n"
-                    f"{file_path}"
-                )
-
-
-        # -------------------------------------------------------------
-        # LOAD LABEL MAPPINGS
-        # -------------------------------------------------------------
-
-        print("\nLoading label mappings...")
-
-        label_map_path = (
-            self.model_path
-            / "label_maps.pkl"
-        )
-
-        with open(
-            label_map_path,
-            "rb",
-        ) as f:
-
-            maps = pickle.load(f)
-
-        self.label2id = maps["label2id"]
-
-        self.id2label = maps["id2label"]
-
-
-        print("\nLabels:")
-
-        for idx in sorted(
-            self.id2label,
-            key=lambda x: int(x),
-        ):
-
-            print(
-                f"  {idx}: "
-                f"{self.id2label[idx]}"
-            )
-
-
-        # -------------------------------------------------------------
-        # LOAD TOKENIZER
-        # -------------------------------------------------------------
-
-        print("\nLoading trained tokenizer...")
-
-        self.tokenizer = (
-            BertTokenizer.from_pretrained(
-                str(self.model_path),
-                use_fast=False,
-            )
-        )
-
-        print(
-            "✓ Tokenizer loaded successfully"
-        )
-
-
-        # -------------------------------------------------------------
-        # LOAD TRAINED MODEL
-        # -------------------------------------------------------------
-
-        print("\nLoading trained BioBERT weights...")
-
-        self.model = (
-            BertForTokenClassification.from_pretrained(
-                str(self.model_path)
-            )
-        )
-
 
         # -------------------------------------------------------------
         # DEVICE
@@ -223,9 +114,7 @@ class BioBERTNER:
 
         if torch.cuda.is_available():
 
-            self.device = torch.device(
-                "cuda"
-            )
+            self.device = torch.device("cuda")
 
             print(
                 f"\n✓ GPU available: "
@@ -234,77 +123,252 @@ class BioBERTNER:
 
         else:
 
-            self.device = torch.device(
-                "cpu"
+            self.device = torch.device("cpu")
+
+            print("\n✓ Using CPU")
+
+
+        # -------------------------------------------------------------
+        # LOAD TOKENIZER
+        # -------------------------------------------------------------
+
+        print("\nLoading tokenizer from Hugging Face...")
+
+        try:
+
+            self.tokenizer = AutoTokenizer.from_pretrained(
+                self.model_name,
+                use_fast=True,
             )
+
+        except Exception:
 
             print(
-                "\n✓ Using CPU"
+                "Fast tokenizer unavailable. "
+                "Trying standard tokenizer..."
             )
 
+            self.tokenizer = AutoTokenizer.from_pretrained(
+                self.model_name,
+                use_fast=False,
+            )
+
+        print("✓ Tokenizer loaded successfully")
+
+
+        # -------------------------------------------------------------
+        # LOAD MODEL
+        # -------------------------------------------------------------
+
+        print("\nLoading BioBERT token-classification model...")
+
+        self.model = AutoModelForTokenClassification.from_pretrained(
+            self.model_name
+        )
+
+        print("✓ Model weights loaded successfully")
+
+
+        # -------------------------------------------------------------
+        # LABEL MAPPINGS
+        # -------------------------------------------------------------
+
+        self._load_label_mappings()
+
+
+        # -------------------------------------------------------------
+        # MOVE MODEL TO DEVICE
+        # -------------------------------------------------------------
 
         self.model.to(self.device)
 
         self.model.eval()
 
+        self.loaded = True
+
+
+        # -------------------------------------------------------------
+        # DISPLAY LABELS
+        # -------------------------------------------------------------
+
+        print("\nModel labels:")
+
+        for idx in sorted(self.id2label):
+
+            print(
+                f"  {idx}: {self.id2label[idx]}"
+            )
+
 
         print(
-            "\n✓ Trained BioBERT model loaded successfully"
+            "\n✓ Fine-tuned BioBERT model loaded successfully"
         )
 
         print(
             f"✓ Device: {self.device}"
         )
 
+        print(
+            f"✓ Max sequence length: {self.max_length}"
+        )
+
+        print(
+            f"✓ Hugging Face model: {self.model_name}"
+        )
+
         return self.model
 
 
-    # -----------------------------------------------------------------
-    # PREDICTION
-    # -----------------------------------------------------------------
+    # =================================================================
+    # LOAD LABEL MAPPINGS
+    # =================================================================
 
-    def predict(self, text):
+    def _load_label_mappings(self):
+
+        """
+        Obtain label mappings directly from the Hugging Face model
+        configuration.
+
+        This means a local label_maps.pkl file is NOT required.
+        """
 
         if self.model is None:
 
+            return
+
+
+        config = self.model.config
+
+
+        # -------------------------------------------------------------
+        # id2label
+        # -------------------------------------------------------------
+
+        config_id2label = getattr(
+            config,
+            "id2label",
+            None,
+        )
+
+        if config_id2label:
+
+            self.id2label = {
+                int(key): str(value)
+                for key, value in config_id2label.items()
+            }
+
+
+        # -------------------------------------------------------------
+        # label2id
+        # -------------------------------------------------------------
+
+        config_label2id = getattr(
+            config,
+            "label2id",
+            None,
+        )
+
+        if config_label2id:
+
+            self.label2id = {
+                str(key): int(value)
+                for key, value in config_label2id.items()
+            }
+
+
+        # -------------------------------------------------------------
+        # FALLBACK
+        # -------------------------------------------------------------
+
+        if not self.id2label:
+
+            num_labels = getattr(
+                config,
+                "num_labels",
+                0,
+            )
+
+            self.id2label = {
+                idx: str(idx)
+                for idx in range(num_labels)
+            }
+
+
+        if not self.label2id:
+
+            self.label2id = {
+                label: idx
+                for idx, label in self.id2label.items()
+            }
+
+
+    # =================================================================
+    # PREDICT
+    # =================================================================
+
+    def predict(self, text):
+
+        """
+        Run BioBERT NER inference.
+
+        Returns:
+
+            {
+                "MEDICATION": ["Metformin"],
+                "DOSAGE": ["500mg"],
+                "FREQUENCY": ["twice daily"]
+            }
+        """
+
+        # -------------------------------------------------------------
+        # CHECK MODEL
+        # -------------------------------------------------------------
+
+        if not self.loaded or self.model is None:
+
             raise ValueError(
-                "Model has not been loaded. "
+                "BioBERT model has not been loaded. "
                 "Call load_model() first."
             )
 
 
-        if not text or not text.strip():
+        # -------------------------------------------------------------
+        # VALIDATE TEXT
+        # -------------------------------------------------------------
+
+        if text is None:
+
+            return {}
+
+
+        text = str(text).strip()
+
+
+        if not text:
 
             return {}
 
 
         # -------------------------------------------------------------
-        # WHITESPACE TOKENIZATION
-        # -------------------------------------------------------------
-
-        tokens = text.split()
-
-
-        # -------------------------------------------------------------
-        # TOKENIZE
+        # TOKENIZATION
         # -------------------------------------------------------------
 
         encoded = self.tokenizer(
-            tokens,
-            is_split_into_words=True,
+            text,
             return_tensors="pt",
             truncation=True,
             max_length=self.max_length,
+            return_offsets_mapping=True,
         )
 
 
         # -------------------------------------------------------------
-        # GET WORD IDS
+        # OFFSET MAPPING
         # -------------------------------------------------------------
 
-        word_ids = encoded.word_ids(
-            batch_index=0
-        )
+        offset_mapping = encoded.pop(
+            "offset_mapping"
+        )[0]
 
 
         # -------------------------------------------------------------
@@ -329,144 +393,401 @@ class BioBERTNER:
 
 
         # -------------------------------------------------------------
-        # GET PREDICTIONS
+        # PREDICT LABEL IDS
         # -------------------------------------------------------------
 
         predictions = torch.argmax(
             outputs.logits,
-            dim=2,
-        )[0].tolist()
+            dim=-1,
+        )[0].cpu().tolist()
 
 
         # -------------------------------------------------------------
-        # EXTRACT ENTITIES
+        # CONVERT TOKEN PREDICTIONS TO WORD/ENTITY SPANS
         # -------------------------------------------------------------
 
-        entities = {}
+        token_entities = []
 
-        current_entity = None
-        current_text = []
-
-        seen_words = set()
-
-
-        for word_idx, pred_id in zip(
-            word_ids,
-            predictions,
+        for token_idx, pred_id in enumerate(
+            predictions
         ):
 
-            # Special tokens
-            if word_idx is None:
+            start, end = offset_mapping[
+                token_idx
+            ].tolist()
+
+
+            # ---------------------------------------------------------
+            # SPECIAL TOKENS
+            # ---------------------------------------------------------
+
+            if start == end:
 
                 continue
 
 
-            # Skip continuation subwords
-            if word_idx in seen_words:
+            # ---------------------------------------------------------
+            # LABEL
+            # ---------------------------------------------------------
+
+            label = self.id2label.get(
+                int(pred_id),
+                "O",
+            )
+
+
+            if label is None:
+
+                label = "O"
+
+
+            label = str(label)
+
+
+            # ---------------------------------------------------------
+            # IGNORE OUTSIDE LABEL
+            # ---------------------------------------------------------
+
+            if label.upper() == "O":
 
                 continue
 
 
-            seen_words.add(word_idx)
+            # ---------------------------------------------------------
+            # TEXT SPAN
+            # ---------------------------------------------------------
+
+            entity_text = text[
+                start:end
+            ].strip()
 
 
-            if word_idx >= len(tokens):
+            if not entity_text:
 
                 continue
 
 
-            token = tokens[word_idx]
+            token_entities.append(
+                {
+                    "label": label,
+                    "text": entity_text,
+                    "start": start,
+                    "end": end,
+                }
+            )
+
+
+        # -------------------------------------------------------------
+        # MERGE BIO SUBTOKENS INTO ENTITIES
+        # -------------------------------------------------------------
+
+        entities = self._merge_token_entities(
+            token_entities
+        )
+
+
+        # -------------------------------------------------------------
+        # CONVERT TO DICTIONARY FORMAT
+        # -------------------------------------------------------------
+
+        result = {}
+
+        for entity in entities:
+
+            label = self._normalize_label(
+                entity["label"]
+            )
+
+            entity_text = entity["text"].strip()
+
+
+            if not entity_text:
+
+                continue
+
+
+            if label == "O":
+
+                continue
+
+
+            result.setdefault(
+                label,
+                []
+            ).append(
+                entity_text
+            )
+
+
+        # -------------------------------------------------------------
+        # REMOVE DUPLICATES
+        # -------------------------------------------------------------
+
+        for label in result:
+
+            unique_values = []
+
+            seen = set()
+
+            for value in result[label]:
+
+                key = value.lower().strip()
+
+                if key not in seen:
+
+                    seen.add(key)
+
+                    unique_values.append(
+                        value
+                    )
+
+            result[label] = unique_values
+
+
+        return result
+
+
+    # =================================================================
+    # MERGE TOKEN ENTITIES
+    # =================================================================
+
+    def _merge_token_entities(
+        self,
+        token_entities,
+    ):
+
+        """
+        Merge B- and I- tokens into complete entities.
+
+        Example:
+
+            B-MEDICATION -> Metformin
+            I-MEDICATION -> 500
+
+        becomes:
+
+            MEDICATION -> "Metformin 500"
+        """
+
+        merged = []
+
+        current = None
+
+
+        for item in token_entities:
+
+            label = item["label"]
+
+            text = item["text"]
+
+            start = item["start"]
+
+            end = item["end"]
 
 
             # ---------------------------------------------------------
-            # PREDICTED LABEL
-            # ---------------------------------------------------------
-
-            label = self.id2label[
-                int(pred_id)
-            ]
-
-
-            # ---------------------------------------------------------
-            # BEGIN ENTITY
+            # B-LABEL
             # ---------------------------------------------------------
 
             if label.startswith("B-"):
 
-                # Save previous entity
-                if current_entity:
+                if current is not None:
 
-                    entities.setdefault(
-                        current_entity,
-                        [],
-                    ).append(
-                        " ".join(current_text)
+                    merged.append(
+                        current
                     )
 
 
-                current_entity = label[2:]
+                current = {
+                    "label": label,
+                    "text": text,
+                    "start": start,
+                    "end": end,
+                }
 
-                current_text = [token]
-
-
-            # ---------------------------------------------------------
-            # CONTINUE ENTITY
-            # ---------------------------------------------------------
-
-            elif (
-                label.startswith("I-")
-                and current_entity == label[2:]
-            ):
-
-                current_text.append(token)
+                continue
 
 
             # ---------------------------------------------------------
-            # OUTSIDE ENTITY
+            # I-LABEL
             # ---------------------------------------------------------
+
+            if label.startswith("I-"):
+
+                entity_type = label[2:]
+
+
+                if (
+                    current is not None
+                    and self._get_entity_type(
+                        current["label"]
+                    ) == entity_type
+                ):
+
+                    # Determine spacing.
+                    if (
+                        current["end"] <= start
+                    ):
+
+                        separator = " "
+
+                    else:
+
+                        separator = ""
+
+
+                    current["text"] += (
+                        separator + text
+                    )
+
+                    current["end"] = end
+
+                else:
+
+                    # Invalid I-token without
+                    # matching B-token.
+                    if current is not None:
+
+                        merged.append(
+                            current
+                        )
+
+
+                    current = {
+                        "label": "B-" + entity_type,
+                        "text": text,
+                        "start": start,
+                        "end": end,
+                    }
+
+                continue
+
+
+            # ---------------------------------------------------------
+            # NON-BIO LABEL
+            # ---------------------------------------------------------
+
+            if label not in ("O", ""):
+
+                if current is not None:
+
+                    merged.append(
+                        current
+                    )
+
+
+                current = {
+                    "label": label,
+                    "text": text,
+                    "start": start,
+                    "end": end,
+                }
 
             else:
 
-                if current_entity:
+                if current is not None:
 
-                    entities.setdefault(
-                        current_entity,
-                        [],
-                    ).append(
-                        " ".join(current_text)
+                    merged.append(
+                        current
                     )
 
-
-                current_entity = None
-
-                current_text = []
+                    current = None
 
 
         # -------------------------------------------------------------
-        # SAVE FINAL ENTITY
+        # FINAL ENTITY
         # -------------------------------------------------------------
 
-        if current_entity and current_text:
+        if current is not None:
 
-            entities.setdefault(
-                current_entity,
-                [],
-            ).append(
-                " ".join(current_text)
+            merged.append(
+                current
             )
 
 
-        return entities
+        return merged
+
+
+    # =================================================================
+    # GET ENTITY TYPE
+    # =================================================================
+
+    @staticmethod
+    def _get_entity_type(label):
+
+        label = str(label)
+
+        if label.startswith("B-"):
+
+            return label[2:]
+
+        if label.startswith("I-"):
+
+            return label[2:]
+
+        return label
+
+
+    # =================================================================
+    # NORMALIZE LABEL
+    # =================================================================
+
+    @staticmethod
+    def _normalize_label(label):
+
+        label = str(label).strip().upper()
+
+
+        if label.startswith("B-"):
+
+            label = label[2:]
+
+
+        elif label.startswith("I-"):
+
+            label = label[2:]
+
+
+        return label
+
+
+    # =================================================================
+    # EXTRACT ENTITIES
+    # =================================================================
+
+    def extract_entities(
+        self,
+        text,
+    ):
+
+        """
+        Pipeline-compatible interface.
+
+        pipeline.py expects:
+
+            extract_entities(text)
+
+        This method automatically loads the model if necessary.
+        """
+
+        if not self.loaded:
+
+            self.load_model()
+
+
+        return self.predict(
+            text
+        )
 
 
 # =====================================================================
-# MAIN
+# MAIN TEST
 # =====================================================================
 
 def main():
 
     print("\n" + "=" * 70)
-    print("CLINICAL NER - TRAINED BIOBERT")
+    print("CLINICAL NER - FINE-TUNED BIOBERT")
     print("=" * 70)
 
 
@@ -492,37 +813,56 @@ def main():
     # -----------------------------------------------------------------
 
     ner = BioBERTNER(
-        model_path=MODEL_PATH,
-        max_length=256,
+        model_name=MODEL_NAME,
+        max_length=MAX_LENGTH,
     )
 
 
     # -----------------------------------------------------------------
-    # LOAD TRAINED MODEL
+    # LOAD MODEL
     # -----------------------------------------------------------------
 
-    ner.load_model()
+    try:
+
+        ner.load_model()
+
+    except Exception as error:
+
+        print(
+            "\n❌ Failed to load BioBERT:"
+        )
+
+        print(
+            repr(error)
+        )
+
+        raise
 
 
     # -----------------------------------------------------------------
-    # TEST PREDICTION
+    # TEST TEXT
     # -----------------------------------------------------------------
+
+    test_text = (
+        "Patient was prescribed Metformin "
+        "500mg twice daily for diabetes "
+        "for 7 days."
+    )
+
 
     print("\n" + "=" * 70)
     print("TEST PREDICTION")
     print("=" * 70)
 
 
-    test_text = (
-        "Patient was prescribed Metformin "
-        "500mg twice daily for diabetes"
-    )
-
-
     print(
         f"\nInput text:\n{test_text}"
     )
 
+
+    # -----------------------------------------------------------------
+    # PREDICTION
+    # -----------------------------------------------------------------
 
     try:
 
@@ -559,15 +899,17 @@ def main():
             )
 
 
-    except Exception as e:
+    except Exception as error:
 
         print(
-            "\nPrediction error:"
+            "\n❌ Prediction error:"
         )
 
         print(
-            repr(e)
+            repr(error)
         )
+
+        raise
 
 
     # -----------------------------------------------------------------
@@ -579,12 +921,13 @@ def main():
     print("=" * 70)
 
     print(
-        "\nThe trained BioBERT model is being "
-        "used for inference."
+        f"\nHugging Face model:\n"
+        f"{MODEL_NAME}"
     )
 
     print(
-        f"\nModel location:\n{MODEL_PATH}"
+        f"\nDevice:\n"
+        f"{ner.device}"
     )
 
 

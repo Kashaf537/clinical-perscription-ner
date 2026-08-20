@@ -68,7 +68,7 @@ import pytesseract
 
 try:
 
-    from .ner_highlighter import (
+    from notebooks.ner_highligher import (
         extract_grounded_entities,
         highlight_terminal,
     )
@@ -96,8 +96,11 @@ if platform.system() == "Windows":
         if os.path.exists(_path):
 
             pytesseract.pytesseract.tesseract_cmd = _path
-
             break
+
+else:
+
+    pytesseract.pytesseract.tesseract_cmd = "tesseract"
 
 
 # =====================================================================
@@ -130,11 +133,7 @@ PROJECT_ROOT = Path(
 # LOCAL FINE-TUNED HANDWRITING TrOCR
 # =====================================================================
 
-FINE_TUNED_OCR_MODEL = (
-    PROJECT_ROOT
-    / "models"
-    / "fine_tuned_ocr"
-)
+FINE_TUNED_OCR_MODEL = "Kashaf23/clinical-prescription-biobert"
 
 
 # ---------------------------------------------------------------------
