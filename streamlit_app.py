@@ -28,6 +28,66 @@ Run:
 # ============================================================
 # DEPLOYMENT DEBUG - ADD THIS AT THE VERY TOP OF streamlit_app.py
 # ============================================================
+# app/streamlit_app.py
+
+import os
+import sys
+import json
+from pathlib import Path
+
+# ============================================================
+# FIX: CORRECT PROJECT ROOT FOR DEPLOYMENT
+# ============================================================
+
+# Get the correct project root
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+# Add to path
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+# ============================================================
+# DEBUG: Check paths
+# ============================================================
+
+print("=" * 70)
+print("🚀 DEPLOYMENT PATH CHECK")
+print("=" * 70)
+print(f"__file__: {__file__}")
+print(f"PROJECT_ROOT: {PROJECT_ROOT}")
+print(f"models_dir: {PROJECT_ROOT / 'models'}")
+
+# Check model files
+models_dir = PROJECT_ROOT / "models"
+crf_model = models_dir / "crf_model.pkl"
+crf_advanced = models_dir / "crf_advanced.pkl"
+best_model = models_dir / "best_model.json"
+
+print(f"crf_model.pkl exists: {crf_model.exists()}")
+print(f"crf_advanced.pkl exists: {crf_advanced.exists()}")
+print(f"best_model.json exists: {best_model.exists()}")
+
+# Force CRF selection if best_model.json exists
+if best_model.exists():
+    with open(best_model, 'r') as f:
+        data = json.load(f)
+    data['selected_model'] = 'CRF'
+    with open(best_model, 'w') as f:
+        json.dump(data, f, indent=4)
+    print("✅ Forced CRF in best_model.json")
+
+print("=" * 70)
+
+# ============================================================
+# NOW PROCEED WITH NORMAL IMPORTS
+# ============================================================
+
+import streamlit as st
+from PIL import Image
+from src.pipeline import run_pipeline
+
+# ... rest of your code ...
+
 
 import os
 import sys
