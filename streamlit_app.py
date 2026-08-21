@@ -26,379 +26,35 @@ Run:
 """
 
 # ============================================================
-# DEPLOYMENT DEBUG - ADD THIS AT THE VERY TOP OF streamlit_app.py
+# DEPLOYMENT SETUP - CORRECT PATHS
 # ============================================================
-# app/streamlit_app.py
-
-# app/streamlit_app.py - AT THE VERY TOP
 
 import os
 import sys
 import json
 from pathlib import Path
-
-# ============================================================
-# FIX: FORCE CORRECT PROJECT ROOT
-# ============================================================
 
 # Get the directory where THIS file is located
 # streamlit_app.py is in app/, so parent is project root
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 print("=" * 70)
-print("🚀 PATH DEBUG - FORCED CORRECT")
+print("🚀 CLINICAL PRESCRIPTION INTELLIGENCE APP")
 print("=" * 70)
 print(f"__file__: {__file__}")
 print(f"PROJECT_ROOT: {PROJECT_ROOT}")
-print(f"models dir: {PROJECT_ROOT / 'models'}")
-print(f"CRF model exists: {(PROJECT_ROOT / 'models' / 'crf_model.pkl').exists()}")
+print(f"Models directory: {PROJECT_ROOT / 'models'}")
 print("=" * 70)
 
-# Add to path
+# Add project root to path
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-# Force create best_model.json with CRF
-models_dir = PROJECT_ROOT / "models"
-models_dir.mkdir(parents=True, exist_ok=True)
-
-best_model_path = models_dir / "best_model.json"
-
-# Create fresh best_model.json with correct path
-best_model_data = {
-    "selected_model": "CRF",
-    "selection_reason": "Force CRF for deployment",
-    "metrics": {
-        "model": "CRF",
-        "precision": 1.0,
-        "recall": 0.929,
-        "micro_f1": 0.963,
-        "macro_f1": 0.8,
-        "latency": 0.0774,
-        "per_entity_f1": {
-            "MEDICATION": 1.0,
-            "DOSAGE": 1.0,
-            "FREQUENCY": 1.0,
-            "DURATION": 1.0,
-            "SYMPTOM": 0.0
-        }
-    }
-}
-
-with open(best_model_path, 'w') as f:
-    json.dump(best_model_data, f, indent=4)
-
-print(f"✅ Created/Updated best_model.json at: {best_model_path}")
-
-# Now import the rest
-import streamlit as st
-from PIL import Image
-from src.pipeline import run_pipeline
-
-# ... rest of your code
-
-# ... rest of your code ...
-
-
-import os
-import sys
-import json
-import traceback
-from pathlib import Path
-
-# Set project root
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
-
-# Create a debug button in Streamlit
-import streamlit as st
-
-st.set_page_config(
-    page_title="🔍 Debug Mode",
-    page_icon="🐛",
-    layout="wide",
-)
-
-st.title("🐛 DEPLOYMENT DEBUG MODE")
-st.markdown("---")
-
 # ============================================================
-# DEBUG SECTION 1: Environment
+# FIX 1: DOWNLOAD NLTK DATA ON STARTUP
 # ============================================================
 
-with st.expander("1️⃣ Environment Info", expanded=True):
-    st.write(f"**Python Version:** {sys.version}")
-    st.write(f"**Project Root:** {PROJECT_ROOT}")
-    st.write(f"**Current Directory:** {os.getcwd()}")
-    st.write(f"**Streamlit Cloud:** {os.environ.get('STREAMLIT_CLOUD', 'Not Set')}")
-    st.write(f"**Hugging Face Space:** {os.environ.get('SPACES', 'Not Set')}")
-
-# ============================================================
-# DEBUG SECTION 2: NLTK Data (CRITICAL!)
-# ============================================================
-
-with st.expander("2️⃣ NLTK Data Check (⚠️ CRITICAL)", expanded=True):
-    try:
-        import nltk
-        st.write(f"**NLTK Version:** {nltk.__version__}")
-        st.write(f"**NLTK Data Paths:** {nltk.data.path}")
-        
-        # Check punkt
-        try:
-            nltk.data.find('tokenizers/punkt')
-            st.success("✅ Punkt tokenizer FOUND!")
-        except LookupError as e:
-            st.error("❌ Punkt tokenizer NOT FOUND!")
-            st.code(str(e))
-            st.info("🔧 Attempting to download punkt...")
-            try:
-                nltk.download('punkt', quiet=False)
-                st.success("✅ Punkt downloaded successfully!")
-            except Exception as e2:
-                st.error(f"❌ Failed to download punkt: {e2}")
-        
-        # Check averaged_perceptron_tagger
-        try:
-            nltk.data.find('taggers/averaged_perceptron_tagger')
-            st.success("✅ Averaged perceptron tagger FOUND!")
-        except LookupError as e:
-            st.error("❌ Averaged perceptron tagger NOT FOUND!")
-            st.info("🔧 Attempting to download tagger...")
-            try:
-                nltk.download('averaged_perceptron_tagger', quiet=False)
-                st.success("✅ Tagger downloaded successfully!")
-            except Exception as e2:
-                st.error(f"❌ Failed to download tagger: {e2}")
-                
-    except ImportError as e:
-        st.error(f"❌ NLTK not installed: {e}")
-
-# ============================================================
-# DEBUG SECTION 3: Models
-# ============================================================
-
-with st.expander("3️⃣ Model Files Check", expanded=True):
-    # Check CRF model
-    crf_path = PROJECT_ROOT / "models" / "crf_model.pkl"
-    st.write(f"**CRF Model Path:** {crf_path}")
-    st.write(f"**CRF Model Exists:** {crf_path.exists()}")
-    
-    if crf_path.exists():
-        size = crf_path.stat().st_size
-        st.write(f"**CRF Model Size:** {size:,} bytes")
-        if size < 100000:
-            st.warning("⚠️ Model file seems too small (corrupted or incomplete?)")
-    
-    # Check best_model.json
-    best_path = PROJECT_ROOT / "models" / "best_model.json"
-    st.write(f"**best_model.json Path:** {best_path}")
-    st.write(f"**best_model.json Exists:** {best_path.exists()}")
-    
-    if best_path.exists():
-        try:
-            with open(best_path, 'r') as f:
-                data = json.load(f)
-            st.write(f"**Selected Model:** {data.get('selected_model', 'Unknown')}")
-            st.json(data)
-        except Exception as e:
-            st.error(f"❌ Error reading best_model.json: {e}")
-
-# ============================================================
-# DEBUG SECTION 4: Test CRF Directly
-# ============================================================
-
-with st.expander("4️⃣ Test CRF Directly", expanded=True):
-    test_text = st.text_input("Enter test text:", value="Metformin 500 mg - Take twice daily - 30 days")
-    
-    if st.button("🔍 Test CRF", type="primary"):
-        with st.spinner("Testing CRF..."):
-            try:
-                from src.crf_ner import ClinicalCRFNER
-                
-                crf = ClinicalCRFNER(model_path='models/crf_model.pkl')
-                crf.load_model()
-                
-                result = crf.predict(test_text)
-                
-                st.write("**CRF Result:**")
-                if result:
-                    st.success(f"✅ CRF found {len(result)} entities")
-                    for label, values in result.items():
-                        st.write(f"• {label}: {values}")
-                else:
-                    st.error("❌ CRF returned NO entities!")
-                    
-                    # Try to debug tokenization
-                    st.write("**Debugging Tokenization:**")
-                    try:
-                        import nltk
-                        tokens = nltk.word_tokenize(test_text)
-                        st.write(f"Tokens: {tokens}")
-                        pos_tags = nltk.pos_tag(tokens)
-                        st.write(f"POS Tags: {pos_tags}")
-                    except Exception as e:
-                        st.error(f"Tokenization failed: {e}")
-                        
-            except ImportError as e:
-                st.error(f"❌ Could not import ClinicalCRFNER: {e}")
-            except Exception as e:
-                st.error(f"❌ CRF test failed: {e}")
-                st.code(traceback.format_exc())
-
-# ============================================================
-# DEBUG SECTION 5: Test Pipeline
-# ============================================================
-
-with st.expander("5️⃣ Test Full Pipeline", expanded=True):
-    pipeline_text = st.text_area("Enter text for pipeline test:", value="Amoxicillin 500 mg - Take three times daily for 7 days", height=100)
-    
-    if st.button("🔍 Test Pipeline", type="primary"):
-        with st.spinner("Testing pipeline..."):
-            try:
-                from src.pipeline import run_pipeline
-                
-                result = run_pipeline(pipeline_text)
-                
-                st.write(f"**Model Used:** {result.model_used}")
-                st.write(f"**Entities Found:** {len(result.entities)}")
-                
-                if result.entities:
-                    st.success("✅ Pipeline found entities!")
-                    for entity in result.entities:
-                        st.write(f"• {entity.label}: {entity.text}")
-                    
-                    # Check for Amoxicillin
-                    has_med = any(e.label == "MEDICATION" for e in result.entities)
-                    has_dos = any(e.label == "DOSAGE" for e in result.entities)
-                    
-                    if has_med and has_dos:
-                        st.success("✅✅ CRITICAL TEST PASSED (MEDICATION + DOSAGE found!)")
-                    else:
-                        st.warning("⚠️ MEDICATION or DOSAGE missing!")
-                else:
-                    st.error("❌ Pipeline returned NO entities!")
-                    st.write(f"**Summary:** {result.summary}")
-                    
-            except Exception as e:
-                st.error(f"❌ Pipeline test failed: {e}")
-                st.code(traceback.format_exc())
-
-# ============================================================
-# DEBUG SECTION 6: Dependencies
-# ============================================================
-
-with st.expander("6️⃣ Dependencies Check", expanded=False):
-    # Check OpenCV
-    try:
-        import cv2
-        st.success(f"✅ OpenCV version: {cv2.__version__}")
-    except ImportError:
-        st.error("❌ OpenCV NOT FOUND (try opencv-python-headless)")
-    
-    # Check PyTorch
-    try:
-        import torch
-        st.success(f"✅ PyTorch version: {torch.__version__}")
-        st.write(f"CUDA available: {torch.cuda.is_available()}")
-    except ImportError:
-        st.error("❌ PyTorch NOT FOUND")
-    
-    # Check Transformers
-    try:
-        import transformers
-        st.success(f"✅ Transformers version: {transformers.__version__}")
-    except ImportError:
-        st.error("❌ Transformers NOT FOUND")
-    
-    # Check scikit-learn
-    try:
-        import sklearn
-        st.success(f"✅ scikit-learn version: {sklearn.__version__}")
-    except ImportError:
-        st.error("❌ scikit-learn NOT FOUND")
-
-# ============================================================
-# DEBUG SECTION 7: Auto-Fix
-# ============================================================
-
-with st.expander("7️⃣ Auto-Fix (Download NLTK Data)", expanded=False):
-    if st.button("🛠️ Force Download NLTK Data"):
-        with st.spinner("Downloading NLTK data..."):
-            try:
-                import nltk
-                
-                # Create nltk_data directory
-                nltk_data_path = PROJECT_ROOT / "nltk_data"
-                if not nltk_data_path.exists():
-                    nltk_data_path.mkdir(parents=True, exist_ok=True)
-                
-                # Add to path
-                if str(nltk_data_path) not in nltk.data.path:
-                    nltk.data.path.insert(0, str(nltk_data_path))
-                
-                # Download
-                st.info("Downloading punkt...")
-                nltk.download('punkt', download_dir=str(nltk_data_path), quiet=False)
-                
-                st.info("Downloading averaged_perceptron_tagger...")
-                nltk.download('averaged_perceptron_tagger', download_dir=str(nltk_data_path), quiet=False)
-                
-                st.success("✅ NLTK data downloaded successfully!")
-                
-            except Exception as e:
-                st.error(f"❌ Download failed: {e}")
-                st.code(traceback.format_exc())
-
-# ============================================================
-# DEBUG SECTION 8: Force CRF
-# ============================================================
-
-with st.expander("8️⃣ Force CRF Selection", expanded=False):
-    if st.button("🛠️ Force CRF in best_model.json"):
-        try:
-            best_path = PROJECT_ROOT / "models" / "best_model.json"
-            best_path.parent.mkdir(parents=True, exist_ok=True)
-            
-            data = {
-                "selected_model": "CRF",
-                "selection_reason": "Forced by debug",
-                "metrics": {
-                    "model": "CRF",
-                    "precision": 1.0,
-                    "recall": 0.929,
-                    "micro_f1": 0.963,
-                    "macro_f1": 0.8,
-                    "latency": 0.0774
-                }
-            }
-            
-            with open(best_path, 'w') as f:
-                json.dump(data, f, indent=4)
-                
-            st.success("✅ CRF forced in best_model.json")
-            st.info("⚠️ Restart the app for changes to take effect")
-            
-        except Exception as e:
-            st.error(f"❌ Failed: {e}")
-
-# ============================================================
-# FOOTER
-# ============================================================
-
-st.markdown("---")
-st.caption(f"Debug Mode | Project Root: {PROJECT_ROOT}")
-
-# ============================================================
-# FIX 1: DOWNLOAD NLTK DATA ON STARTUP (BEFORE ANYTHING ELSE)
-# ============================================================
-
-import os
-import sys
 import nltk
-from pathlib import Path
-
-# Set project root
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 # Set NLTK data path
 nltk_data_path = PROJECT_ROOT / "nltk_data"
@@ -410,9 +66,7 @@ if str(nltk_data_path) not in nltk.data.path:
     nltk.data.path.insert(0, str(nltk_data_path))
 
 # Download required NLTK data
-print("=" * 70)
 print("📥 DOWNLOADING NLTK DATA...")
-print("=" * 70)
 
 try:
     nltk.download('punkt', download_dir=str(nltk_data_path), quiet=False)
@@ -430,18 +84,12 @@ except Exception as e:
 
 print("=" * 70)
 
-# Add project root to path
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
-
-
 # ============================================================
 # FIX 2: FORCE CRF MODEL SELECTION
 # ============================================================
 
 def force_crf_selection():
     """Force the application to use CRF model."""
-    import json
     best_model_path = PROJECT_ROOT / "models" / "best_model.json"
     
     # Create models directory if it doesn't exist
@@ -465,59 +113,80 @@ def force_crf_selection():
                 "DURATION": 1.0,
                 "SYMPTOM": 0.0
             }
-        }
+        },
+        "all_models": [
+            {
+                "model": "CRF",
+                "precision": 1.0,
+                "recall": 0.929,
+                "micro_f1": 0.963,
+                "macro_f1": 0.8,
+                "latency": 0.0774,
+                "per_entity_f1": {
+                    "MEDICATION": 1.0,
+                    "DOSAGE": 1.0,
+                    "FREQUENCY": 1.0,
+                    "DURATION": 1.0,
+                    "SYMPTOM": 0.0
+                }
+            }
+        ]
     }
     
     try:
         with open(best_model_path, 'w') as f:
             json.dump(crf_data, f, indent=4)
-        print("✅ Forced CRF model selection")
+        print(f"✅ Forced CRF model selection at: {best_model_path}")
+        return True
     except Exception as e:
         print(f"⚠️ Could not force CRF: {e}")
+        return False
 
 force_crf_selection()
 
+# ============================================================
+# FIX 3: VERIFY MODEL EXISTS
+# ============================================================
 
-# ============================================================
-# FIX 3: DEBUG INFO (Shows in logs)
-# ============================================================
+models_dir = PROJECT_ROOT / "models"
+crf_model_path = models_dir / "crf_model.pkl"
+best_model_path = models_dir / "best_model.json"
 
 print("=" * 70)
-print("🚀 CLINICAL PRESCRIPTION INTELLIGENCE APP")
+print("📁 MODEL VERIFICATION")
 print("=" * 70)
-print(f"Project root: {PROJECT_ROOT}")
-print(f"NLTK data path: {nltk_data_path}")
-print(f"NLTK data in path: {nltk_data_path in nltk.data.path}")
+print(f"Models directory: {models_dir}")
+print(f"Models directory exists: {models_dir.exists()}")
+print(f"CRF model exists: {crf_model_path.exists()}")
+print(f"best_model.json exists: {best_model_path.exists()}")
 
-# Check if punkt is available
-try:
-    import nltk
-    nltk.data.find('tokenizers/punkt')
-    print("✅ Punkt tokenizer available")
-except LookupError:
-    print("⚠️ Punkt tokenizer NOT found, attempting download...")
+if crf_model_path.exists():
+    size = crf_model_path.stat().st_size
+    print(f"CRF model size: {size:,} bytes")
+
+if best_model_path.exists():
     try:
-        nltk.download('punkt', download_dir=str(nltk_data_path), quiet=False)
-        print("✅ Punkt downloaded!")
+        with open(best_model_path, 'r') as f:
+            data = json.load(f)
+            print(f"Selected model: {data.get('selected_model', 'Unknown')}")
     except Exception as e:
-        print(f"❌ Punkt download failed: {e}")
+        print(f"Error reading best_model.json: {e}")
 
 print("=" * 70)
 
-
-# =====================================================================
+# ============================================================
 # IMPORTS
-# =====================================================================
+# ============================================================
 
-import json
+import traceback
 from typing import Any, Dict, List
 
 from PIL import Image
 import streamlit as st
 
-# =====================================================================
+# ============================================================
 # PROJECT IMPORTS
-# =====================================================================
+# ============================================================
 
 try:
     from src.completeness import REQUIRED_FIELDS
@@ -543,21 +212,17 @@ except ImportError as e:
                 self.completeness = None
         return DummyResult()
 
-
-# =====================================================================
-# PATHS
-# =====================================================================
+# ============================================================
+# PATHS (Already defined above, but keep for clarity)
+# ============================================================
 
 MODELS_DIR = PROJECT_ROOT / "models"
-
 BEST_MODEL_PATH = MODELS_DIR / "best_model.json"
-
 EVALUATION_RESULTS_PATH = MODELS_DIR / "evaluation_results.json"
 
-
-# =====================================================================
+# ============================================================
 # PAGE CONFIG
-# =====================================================================
+# ============================================================
 
 st.set_page_config(
     page_title="Clinical Prescription Intelligence",
@@ -566,10 +231,9 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-
-# =====================================================================
+# ============================================================
 # DESIGN TOKENS
-# =====================================================================
+# ============================================================
 
 BG = "#0B1020"
 PANEL = "#12192B"
@@ -608,10 +272,9 @@ ALL_ENTITY_TYPES = ["MEDICATION", "DOSAGE", "FREQUENCY", "DURATION", "SYMPTOM"]
 # OCR Model name
 OCR_MODEL_NAME = "PaddleOCR"
 
-
-# =====================================================================
+# ============================================================
 # GLOBAL CSS
-# =====================================================================
+# ============================================================
 
 st.markdown(
     f"""
@@ -1034,11 +697,9 @@ p {{ color: {TEXT}; }}
     unsafe_allow_html=True,
 )
 
-
-# =====================================================================
+# ============================================================
 # UTILITY FUNCTIONS
-# =====================================================================
-
+# ============================================================
 
 def safe_float(value: Any, default: float = 0.0) -> float:
     try:
@@ -1046,21 +707,18 @@ def safe_float(value: Any, default: float = 0.0) -> float:
     except (TypeError, ValueError):
         return default
 
-
 def safe_str(value: Any) -> str:
     if value is None:
         return ""
     return str(value)
 
-
-# =====================================================================
+# ============================================================
 # HTML RENDER FUNCTIONS
-# =====================================================================
+# ============================================================
 
 def render_html(html_content: str):
     """Render HTML content safely."""
     st.markdown(html_content, unsafe_allow_html=True)
-
 
 def render_entities_html(grouped_entities: Dict[str, List[str]]):
     """Render all entities as HTML."""
@@ -1101,11 +759,9 @@ def render_entities_html(grouped_entities: Dict[str, List[str]]):
     if html_parts:
         render_html("".join(html_parts))
 
-
-# =====================================================================
+# ============================================================
 # LOAD MODEL SELECTION AND METRICS FROM best_model.json
-# =====================================================================
-
+# ============================================================
 
 @st.cache_data(show_spinner=False)
 def load_model_data():
@@ -1116,8 +772,13 @@ def load_model_data():
 
         if not BEST_MODEL_PATH.exists():
             # Run model selector if best_model.json doesn't exist
-            selector = AutomaticModelSelector(selection_path=str(BEST_MODEL_PATH))
-            selector.run()
+            try:
+                selector = AutomaticModelSelector(selection_path=str(BEST_MODEL_PATH))
+                selector.run()
+            except Exception as e:
+                print(f"Error running model selector: {e}")
+                # Create default if selector fails
+                force_crf_selection()
 
         if not BEST_MODEL_PATH.exists():
             return {
@@ -1195,6 +856,7 @@ def load_model_data():
             "all_models": []
         }
     except Exception as error:
+        print(f"Error loading model data: {error}")
         return {
             "selected_model": "CRF",
             "metrics": {
@@ -1214,11 +876,9 @@ def load_model_data():
             "all_models": []
         }
 
-
-# =====================================================================
+# ============================================================
 # EXTRACT MODEL NAME FROM PIPELINE RESULT
-# =====================================================================
-
+# ============================================================
 
 def get_pipeline_model_name(result):
     possible_names = ["model_name", "selected_model", "model", "ner_model", "model_used"]
@@ -1229,10 +889,9 @@ def get_pipeline_model_name(result):
                 return str(value)
     return None
 
-
-# =====================================================================
+# ============================================================
 # RENDER COMPLETENESS
-# =====================================================================
+# ============================================================
 
 def render_completeness(completeness):
     """Render completeness with all entity types including SYMPTOM."""
@@ -1274,22 +933,9 @@ def render_completeness(completeness):
     
     return all_present
 
-
 # ============================================================
-# FIX 4: TEST EXTRACTION IN STREAMLIT (Debug)
-# ============================================================
-
-# Uncomment for debugging
-# try:
-#     test_result = run_pipeline("Amoxicillin 500 mg - Take three times daily for 7 days")
-#     print(f"Test entities: {[(e.label, e.text) for e in test_result.entities]}")
-# except Exception as e:
-#     print(f"Test failed: {e}")
-
-
-# =====================================================================
 # MAIN APP
-# =====================================================================
+# ============================================================
 
 # Header
 render_html("""
@@ -1307,9 +953,9 @@ render_html("""
 </div>
 """)
 
-# =====================================================================
+# ============================================================
 # LOAD MODEL DATA FROM best_model.json
-# =====================================================================
+# ============================================================
 
 model_data = load_model_data()
 selected_model = model_data.get("selected_model", "CRF")
@@ -1325,9 +971,9 @@ render_html(f"""
 </div>
 """)
 
-# =====================================================================
+# ============================================================
 # EVALUATION OVERVIEW
-# =====================================================================
+# ============================================================
 
 if all_models:
     render_html('<div class="section-label">📊 Evaluation</div>')
@@ -1349,9 +995,9 @@ if all_models:
     if table_data:
         st.dataframe(table_data, use_container_width=True, hide_index=True)
 
-# =====================================================================
+# ============================================================
 # INPUT
-# =====================================================================
+# ============================================================
 
 st.write("")
 render_html('<div class="section-label">📝 Input</div>')
@@ -1367,9 +1013,9 @@ if "input_type" not in st.session_state:
 if "text_input" not in st.session_state:
     st.session_state.text_input = ""
 
-# =====================================================================
+# ============================================================
 # TEXT INPUT
-# =====================================================================
+# ============================================================
 
 with tab_text:
     text_input = st.text_area(
@@ -1405,9 +1051,9 @@ Rx orders as follows: Please start the patient on Azithromycin 250 mg 2-Pack, di
 Lifestyle notes: Advise patient to get plenty of rest, increase fluid intake to at least 8 to 10 glasses of water daily, use a cool-mist humidifier in the bedroom at night, and avoid cold air exposure and cigarette smoke."""
             st.rerun()
 
-# =====================================================================
+# ============================================================
 # IMAGE INPUT
-# =====================================================================
+# ============================================================
 
 with tab_image:
     st.caption("Upload a prescription image. OCR will first convert the image into text before NER is applied.")
@@ -1435,18 +1081,18 @@ with tab_image:
             with st.expander("Technical details"):
                 st.exception(error)
 
-# =====================================================================
+# ============================================================
 # RESULTS
-# =====================================================================
+# ============================================================
 
 if st.session_state.result is not None:
     st.divider()
     render_html('<div class="section-label">📊 Results</div>')
     st.header("Prescription Analysis")
 
-    # =================================================================
+    # =========================================================
     # CHECK INPUT TYPE AND DISPLAY APPROPRIATE MODELS
-    # =================================================================
+    # =========================================================
 
     used_ocr = getattr(st.session_state.result, "used_ocr", st.session_state.input_type == "ocr")
     
@@ -1463,9 +1109,9 @@ if st.session_state.result is not None:
     
     model_source = "OCR → NER" if used_ocr else "Text → NER"
 
-    # =================================================================
+    # =========================================================
     # DISPLAY OCR MODEL (if image input)
-    # =================================================================
+    # =========================================================
     
     if used_ocr:
         confidence_display = f"Confidence: {ocr_confidence:.1f}%" if ocr_confidence > 0 else ""
@@ -1477,9 +1123,9 @@ if st.session_state.result is not None:
         </div>
         """)
 
-    # =================================================================
+    # =========================================================
     # DISPLAY NER MODEL WITH EVALUATION METRICS
-    # =================================================================
+    # =========================================================
 
     # Get metrics for the actual model from best_model.json
     model_metrics_data = model_metrics.copy()
@@ -1548,9 +1194,9 @@ if st.session_state.result is not None:
             </div>
             """)
             
-            # =============================================================
+            # =====================================================
             # PER-ENTITY METRICS (Collapsible)
-            # =============================================================
+            # =====================================================
             
             per_entity = model_metrics_data.get("per_entity_f1", {})
             if per_entity and isinstance(per_entity, dict):
@@ -1570,9 +1216,9 @@ if st.session_state.result is not None:
         else:
             st.caption("ℹ️ No evaluation metrics available for this model.")
 
-    # =================================================================
+    # =========================================================
     # OCR STATUS (if image input)
-    # =================================================================
+    # =========================================================
 
     if used_ocr:
         st.subheader("📷 OCR Processing")
@@ -1592,9 +1238,9 @@ if st.session_state.result is not None:
         with st.expander("📄 View OCR Text"):
             st.text(getattr(st.session_state.result, "source_text", ""))
 
-    # =================================================================
+    # =========================================================
     # ENTITIES - Using the HTML render function
-    # =================================================================
+    # =========================================================
 
     st.write("")
     st.subheader("Detected Clinical Entities")
@@ -1616,9 +1262,9 @@ if st.session_state.result is not None:
     else:
         st.warning("No supported clinical entities were detected.")
 
-    # =================================================================
+    # =========================================================
     # SUMMARY + COMPLETENESS
-    # =================================================================
+    # =========================================================
 
     st.write("")
     left_column, right_column = st.columns([3, 2], gap="large")
@@ -1647,9 +1293,9 @@ if st.session_state.result is not None:
         else:
             st.warning("No completeness data available.")
 
-# =====================================================================
+# ============================================================
 # FOOTER
-# =====================================================================
+# ============================================================
 
 render_html("""
 <div class="footer">

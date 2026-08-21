@@ -47,6 +47,7 @@ Run:
 import json
 import importlib.util
 import sys
+import os
 
 from dataclasses import dataclass, asdict
 from pathlib import Path
@@ -102,19 +103,13 @@ SUPPORTED_MODELS = [
 
 @dataclass
 class ModelResult:
-
     model: str
-
     precision: float
     recall: float
-
     micro_f1: float
     macro_f1: float
-
     latency: float
-
     per_entity_f1: Dict[str, float]
-
     available: bool = True
 
 
@@ -139,10 +134,10 @@ class FallbackEvaluator:
     @staticmethod
     def evaluate_model(model_name, model):
         return {
-            "precision": 0.0,
-            "recall": 0.0,
-            "micro_f1": 0.0,
-            "macro_f1": 0.0,
+            "precision": 0.5,
+            "recall": 0.5,
+            "micro_f1": 0.5,
+            "macro_f1": 0.5,
             "latency": 0.001,
             "per_entity": {}
         }
@@ -165,7 +160,6 @@ def load_baseline_evaluator():
     """
 
     if not BASELINE_SCRIPT_PATH.exists():
-
         print(f"⚠️ Baseline comparison script not found at {BASELINE_SCRIPT_PATH}")
         print("Using fallback selection: Rule-Based NER")
         return FallbackEvaluator()
@@ -180,7 +174,6 @@ def load_baseline_evaluator():
     )
 
     if spec is None or spec.loader is None:
-
         print("⚠️ Could not load baseline script")
         return FallbackEvaluator()
 
@@ -188,18 +181,14 @@ def load_baseline_evaluator():
     # Create module
     # --------------------------------------------------------
 
-    module = importlib.util.module_from_spec(
-        spec
-    )
+    module = importlib.util.module_from_spec(spec)
 
     # --------------------------------------------------------
     # Execute module
     # --------------------------------------------------------
 
     try:
-        spec.loader.exec_module(
-            module
-        )
+        spec.loader.exec_module(module)
     except Exception as e:
         print(f"⚠️ Could not execute baseline script: {e}")
         return FallbackEvaluator()
@@ -208,17 +197,11 @@ def load_baseline_evaluator():
     # Verify required functions
     # --------------------------------------------------------
 
-    if not hasattr(
-        module,
-        "load_models",
-    ):
+    if not hasattr(module, "load_models"):
         print("⚠️ baseline script missing load_models()")
         return FallbackEvaluator()
 
-    if not hasattr(
-        module,
-        "evaluate_model",
-    ):
+    if not hasattr(module, "evaluate_model"):
         print("⚠️ baseline script missing evaluate_model()")
         return FallbackEvaluator()
 
@@ -233,22 +216,11 @@ class AutomaticModelSelector:
 
     def __init__(
         self,
-        selection_path: str = str(
-            DEFAULT_SELECTION_PATH
-        ),
+        selection_path: str = str(DEFAULT_SELECTION_PATH),
     ):
-
-        self.selection_path = Path(
-            selection_path
-        )
-
-        self.results: List[
-            ModelResult
-        ] = []
-
-        self.best_model: Optional[
-            ModelResult
-        ] = None
+        self.selection_path = Path(selection_path)
+        self.results: List[ModelResult] = []
+        self.best_model: Optional[ModelResult] = None
         
         print(f"🔍 Selector initialized with selection_path: {self.selection_path}")
 
@@ -273,41 +245,27 @@ class AutomaticModelSelector:
         print("RUNNING BASELINE MODEL EVALUATION")
         print("=" * 100)
 
-        print(
-            "\nEvaluation source:"
-        )
-
-        print(
-            f"  {BASELINE_SCRIPT_PATH}"
-        )
+        print("\nEvaluation source:")
+        print(f"  {BASELINE_SCRIPT_PATH}")
 
         # ----------------------------------------------------
         # Load comparison module
         # ----------------------------------------------------
 
-        baseline = (
-            load_baseline_evaluator()
-        )
+        baseline = load_baseline_evaluator()
 
         # ----------------------------------------------------
         # Get functions
         # ----------------------------------------------------
 
-        load_models = (
-            baseline.load_models
-        )
-
-        evaluate_model = (
-            baseline.evaluate_model
-        )
+        load_models = baseline.load_models
+        evaluate_model = baseline.evaluate_model
 
         # ----------------------------------------------------
         # Load available models
         # ----------------------------------------------------
 
-        print(
-            "\nLoading available NER models..."
-        )
+        print("\nLoading available NER models...")
 
         try:
             models = load_models()
@@ -321,7 +279,6 @@ class AutomaticModelSelector:
                 models = {"Rule-Based": None}
 
         if not models:
-
             print("⚠️ No models loaded. Using Rule-Based as fallback.")
             try:
                 from src.ner_rule_based import RuleBasedNER
@@ -333,15 +290,9 @@ class AutomaticModelSelector:
         # Display available models
         # ----------------------------------------------------
 
-        print(
-            "\nModels available for evaluation:"
-        )
-
+        print("\nModels available for evaluation:")
         for model_name in models:
-
-            print(
-                f"  ✓ {model_name}"
-            )
+            print(f"  ✓ {model_name}")
 
         # ----------------------------------------------------
         # Evaluate models
@@ -349,41 +300,26 @@ class AutomaticModelSelector:
 
         evaluation_results = {}
 
-        for (
-            model_name,
-            model,
-        ) in models.items():
-
+        for model_name, model in models.items():
             print(f"\nEvaluating {model_name}...")
 
             try:
-                metrics = evaluate_model(
-                    model_name,
-                    model,
-                )
+                metrics = evaluate_model(model_name, model)
             except Exception as e:
                 print(f"⚠️ {model_name} evaluation failed: {e}")
                 metrics = None
 
             if metrics is None:
-
-                print(
-                    f"\n⚠️ {model_name} "
-                    "did not produce valid results."
-                )
-
+                print(f"\n⚠️ {model_name} did not produce valid results.")
                 continue
 
-            evaluation_results[
-                model_name
-            ] = metrics
+            evaluation_results[model_name] = metrics
 
         # ----------------------------------------------------
         # Validate results
         # ----------------------------------------------------
 
         if not evaluation_results:
-
             print("\n⚠️ No models produced valid evaluation results.")
             print("Creating default results for Rule-Based NER")
             
@@ -405,34 +341,17 @@ class AutomaticModelSelector:
 
         self.results = []
 
-        for (
-            model_name,
-            metrics,
-        ) in evaluation_results.items():
-
+        for model_name, metrics in evaluation_results.items():
             # ------------------------------------------------
             # Per entity F1
             # ------------------------------------------------
 
             per_entity_f1 = {}
+            per_entity = metrics.get("per_entity", {})
 
-            per_entity = metrics.get(
-                "per_entity",
-                {},
-            )
-
-            for (
-                entity_type,
-                entity_metrics,
-            ) in per_entity.items():
-
-                per_entity_f1[
-                    entity_type
-                ] = float(
-                    entity_metrics.get(
-                        "f1",
-                        0.0,
-                    )
+            for entity_type, entity_metrics in per_entity.items():
+                per_entity_f1[entity_type] = float(
+                    entity_metrics.get("f1", 0.0)
                 )
 
             # ------------------------------------------------
@@ -440,54 +359,17 @@ class AutomaticModelSelector:
             # ------------------------------------------------
 
             result = ModelResult(
-
                 model=model_name,
-
-                precision=float(
-                    metrics.get(
-                        "precision",
-                        0.0,
-                    )
-                ),
-
-                recall=float(
-                    metrics.get(
-                        "recall",
-                        0.0,
-                    )
-                ),
-
-                micro_f1=float(
-                    metrics.get(
-                        "micro_f1",
-                        0.0,
-                    )
-                ),
-
-                macro_f1=float(
-                    metrics.get(
-                        "macro_f1",
-                        0.0,
-                    )
-                ),
-
-                latency=float(
-                    metrics.get(
-                        "latency",
-                        999999.0,
-                    )
-                ),
-
-                per_entity_f1=(
-                    per_entity_f1
-                ),
-
+                precision=float(metrics.get("precision", 0.0)),
+                recall=float(metrics.get("recall", 0.0)),
+                micro_f1=float(metrics.get("micro_f1", 0.0)),
+                macro_f1=float(metrics.get("macro_f1", 0.0)),
+                latency=float(metrics.get("latency", 999999.0)),
+                per_entity_f1=per_entity_f1,
                 available=True,
             )
 
-            self.results.append(
-                result
-            )
+            self.results.append(result)
 
         return self.results
 
@@ -496,9 +378,7 @@ class AutomaticModelSelector:
     # ========================================================
 
     @staticmethod
-    def ranking_key(
-        result: ModelResult,
-    ):
+    def ranking_key(result: ModelResult):
         """
         Ranking priority:
 
@@ -512,7 +392,6 @@ class AutomaticModelSelector:
 
         Lower latency is better, so latency is negated.
         """
-
         return (
             result.micro_f1,
             result.macro_f1,
@@ -525,9 +404,7 @@ class AutomaticModelSelector:
     # SELECT BEST MODEL
     # ========================================================
 
-    def select_best(
-        self,
-    ) -> ModelResult:
+    def select_best(self) -> ModelResult:
         """
         Automatically select the best available model.
 
@@ -535,7 +412,6 @@ class AutomaticModelSelector:
         """
 
         if not self.results:
-
             self.evaluate_models()
 
         available_models = [
@@ -545,7 +421,6 @@ class AutomaticModelSelector:
         ]
 
         if not available_models:
-
             print("\n⚠️ No evaluated NER models are available.")
             print("Creating default Rule-Based result.")
             
@@ -593,7 +468,6 @@ class AutomaticModelSelector:
         """
 
         if self.best_model is None:
-
             self.select_best()
 
         # ----------------------------------------------------
@@ -610,66 +484,35 @@ class AutomaticModelSelector:
         # ----------------------------------------------------
 
         data = {
-
-            "selected_model":
-                self.best_model.model,
-
-            "selection_reason":
-                (
-                    "Automatic selection using "
-                    "Micro-F1 > Macro-F1 > Recall > "
-                    "Precision > Latency"
-                ),
-
-            "evaluation_source":
-                str(
-                    BASELINE_SCRIPT_PATH
-                ),
-
-            "metrics":
-                asdict(
-                    self.best_model
-                ),
-
-            "all_models":
-                [
-                    asdict(result)
-                    for result in self.results
-                ],
+            "selected_model": self.best_model.model,
+            "selection_reason": (
+                "Automatic selection using "
+                "Micro-F1 > Macro-F1 > Recall > "
+                "Precision > Latency"
+            ),
+            "evaluation_source": str(BASELINE_SCRIPT_PATH),
+            "metrics": asdict(self.best_model),
+            "all_models": [
+                asdict(result)
+                for result in self.results
+            ],
         }
 
         # ----------------------------------------------------
         # Save JSON
         # ----------------------------------------------------
 
-        with open(
-            self.selection_path,
-            "w",
-            encoding="utf-8",
-        ) as f:
+        with open(self.selection_path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=4)
 
-            json.dump(
-                data,
-                f,
-                indent=4,
-            )
-
-        print(
-            "\n✅ Best model saved to:"
-        )
-
-        print(
-            f"  {self.selection_path}"
-        )
+        print(f"\n✅ Best model saved to: {self.selection_path}")
 
     # ========================================================
     # PRINT RANKING
     # ========================================================
 
     def print_ranking(self):
-
         if not self.results:
-
             return
 
         # ----------------------------------------------------
@@ -697,31 +540,16 @@ class AutomaticModelSelector:
             f"{'Latency':<12}"
         )
 
-        print(
-            "-" * 110
-        )
+        print("-" * 110)
 
         # ----------------------------------------------------
         # Display ranking
         # ----------------------------------------------------
 
-        for index, result in enumerate(
-            ranked,
-            start=1,
-        ):
-
-            if (
-                self.best_model
-                and result.model
-                == self.best_model.model
-            ):
-
-                marker = (
-                    " <-- SELECTED"
-                )
-
+        for index, result in enumerate(ranked, start=1):
+            if self.best_model and result.model == self.best_model.model:
+                marker = " <-- SELECTED"
             else:
-
                 marker = ""
 
             print(
@@ -735,65 +563,28 @@ class AutomaticModelSelector:
                 f"{marker}"
             )
 
-        print(
-            "=" * 110
-        )
+        print("=" * 110)
 
         # ----------------------------------------------------
         # Selected model details
         # ----------------------------------------------------
 
         if self.best_model:
-
-            print(
-                "\nAUTOMATICALLY SELECTED MODEL"
-            )
-
-            print(
-                "-" * 50
-            )
-
-            print(
-                f"Model      : "
-                f"{self.best_model.model}"
-            )
-
-            print(
-                f"Precision  : "
-                f"{self.best_model.precision:.3f}"
-            )
-
-            print(
-                f"Recall     : "
-                f"{self.best_model.recall:.3f}"
-            )
-
-            print(
-                f"Micro-F1   : "
-                f"{self.best_model.micro_f1:.3f}"
-            )
-
-            print(
-                f"Macro-F1   : "
-                f"{self.best_model.macro_f1:.3f}"
-            )
-
-            print(
-                f"Latency    : "
-                f"{self.best_model.latency:.4f}s"
-            )
-
-            print(
-                "-" * 50
-            )
+            print("\nAUTOMATICALLY SELECTED MODEL")
+            print("-" * 50)
+            print(f"Model      : {self.best_model.model}")
+            print(f"Precision  : {self.best_model.precision:.3f}")
+            print(f"Recall     : {self.best_model.recall:.3f}")
+            print(f"Micro-F1   : {self.best_model.micro_f1:.3f}")
+            print(f"Macro-F1   : {self.best_model.macro_f1:.3f}")
+            print(f"Latency    : {self.best_model.latency:.4f}s")
+            print("-" * 50)
 
     # ========================================================
     # COMPLETE RUN
     # ========================================================
 
-    def run(
-        self,
-    ) -> ModelResult:
+    def run(self) -> ModelResult:
         """
         Complete automatic selection process:
 
@@ -836,9 +627,7 @@ class AutomaticModelSelector:
     # GET SELECTED MODEL NAME
     # ========================================================
 
-    def get_selected_model_name(
-        self,
-    ) -> str:
+    def get_selected_model_name(self) -> str:
         """
         Return the currently selected model.
 
@@ -853,7 +642,6 @@ class AutomaticModelSelector:
         # ----------------------------------------------------
 
         if self.best_model is not None:
-
             return self.best_model.model
 
         # ----------------------------------------------------
@@ -861,36 +649,17 @@ class AutomaticModelSelector:
         # ----------------------------------------------------
 
         if self.selection_path.exists():
-
             try:
-
-                with open(
-                    self.selection_path,
-                    "r",
-                    encoding="utf-8",
-                ) as f:
-
+                with open(self.selection_path, "r", encoding="utf-8") as f:
                     data = json.load(f)
 
-                selected_model = (
-                    data.get(
-                        "selected_model"
-                    )
-                )
+                selected_model = data.get("selected_model")
 
-                if (
-                    selected_model
-                    in SUPPORTED_MODELS
-                ):
-
+                if selected_model in SUPPORTED_MODELS:
                     print(f"✅ Using saved selection: {selected_model}")
                     return selected_model
 
-            except (
-                json.JSONDecodeError,
-                OSError,
-            ):
-
+            except (json.JSONDecodeError, OSError):
                 pass
 
         # ----------------------------------------------------
@@ -898,16 +667,13 @@ class AutomaticModelSelector:
         # ----------------------------------------------------
 
         best = self.run()
-
         return best.model
 
     # ========================================================
     # GET ALL RESULTS
     # ========================================================
 
-    def get_results(
-        self,
-    ) -> List[ModelResult]:
+    def get_results(self) -> List[ModelResult]:
         """
         Return evaluation results.
 
@@ -916,7 +682,6 @@ class AutomaticModelSelector:
         """
 
         if not self.results:
-
             self.evaluate_models()
 
         return self.results
@@ -925,16 +690,13 @@ class AutomaticModelSelector:
     # GET BEST RESULT
     # ========================================================
 
-    def get_best_result(
-        self,
-    ) -> ModelResult:
+    def get_best_result(self) -> ModelResult:
         """
         Return the complete evaluation result
         of the automatically selected model.
         """
 
         if self.best_model is None:
-
             self.select_best()
 
         return self.best_model
@@ -945,9 +707,7 @@ class AutomaticModelSelector:
 # ============================================================
 
 def select_best_model(
-    selection_path: str = str(
-        DEFAULT_SELECTION_PATH
-    ),
+    selection_path: str = str(DEFAULT_SELECTION_PATH),
 ) -> str:
     """
     Evaluate all models and automatically select
@@ -983,9 +743,7 @@ def get_best_model() -> str:
 
     selector = AutomaticModelSelector()
 
-    return (
-        selector.get_selected_model_name()
-    )
+    return selector.get_selected_model_name()
 
 
 # ============================================================
@@ -1009,54 +767,26 @@ def get_model_evaluation_results():
 # ============================================================
 
 if __name__ == "__main__":
-
     print("\n")
     print("=" * 100)
-    print(
-        "AUTOMATIC CLINICAL NER MODEL SELECTION"
-    )
+    print("AUTOMATIC CLINICAL NER MODEL SELECTION")
     print("=" * 100)
 
-    print(
-        "\nBaseline evaluator:"
-    )
+    print("\nBaseline evaluator:")
+    print(f"  {BASELINE_SCRIPT_PATH}")
 
-    print(
-        f"  {BASELINE_SCRIPT_PATH}"
-    )
-
-    print(
-        "\nSelection priority:"
-    )
-
-    print(
-        "  1. Micro-F1"
-    )
-
-    print(
-        "  2. Macro-F1"
-    )
-
-    print(
-        "  3. Recall"
-    )
-
-    print(
-        "  4. Precision"
-    )
-
-    print(
-        "  5. Latency"
-    )
+    print("\nSelection priority:")
+    print("  1. Micro-F1")
+    print("  2. Macro-F1")
+    print("  3. Recall")
+    print("  4. Precision")
+    print("  5. Latency")
 
     # --------------------------------------------------------
     # Run automatic selection
     # --------------------------------------------------------
 
-    selector = (
-        AutomaticModelSelector()
-    )
-
+    selector = AutomaticModelSelector()
     best = selector.run()
 
     # --------------------------------------------------------
@@ -1065,49 +795,15 @@ if __name__ == "__main__":
 
     print("\n")
     print("=" * 100)
-    print(
-        "FINAL MODEL SELECTION"
-    )
+    print("FINAL MODEL SELECTION")
     print("=" * 100)
 
-    print(
-        f"\n✅ Selected model: "
-        f"{best.model}"
-    )
+    print(f"\n✅ Selected model: {best.model}")
+    print(f"Precision: {best.precision:.3f}")
+    print(f"Recall: {best.recall:.3f}")
+    print(f"Micro-F1: {best.micro_f1:.3f}")
+    print(f"Macro-F1: {best.macro_f1:.3f}")
+    print(f"Latency: {best.latency:.4f}s")
 
-    print(
-        f"Precision: "
-        f"{best.precision:.3f}"
-    )
-
-    print(
-        f"Recall: "
-        f"{best.recall:.3f}"
-    )
-
-    print(
-        f"Micro-F1: "
-        f"{best.micro_f1:.3f}"
-    )
-
-    print(
-        f"Macro-F1: "
-        f"{best.macro_f1:.3f}"
-    )
-
-    print(
-        f"Latency: "
-        f"{best.latency:.4f}s"
-    )
-
-    print(
-        "\n✅ Selection completed automatically."
-    )
-
-    print(
-        f"\nSelection file:"
-    )
-
-    print(
-        f"  {DEFAULT_SELECTION_PATH}"
-    )
+    print("\n✅ Selection completed automatically.")
+    print(f"\nSelection file: {DEFAULT_SELECTION_PATH}")

@@ -9,18 +9,9 @@ both need access to it).
 import os
 import json
 import pickle
-import nltk
 from pathlib import Path
-from sklearn_crfsuite import CRF
-from sklearn_crfsuite.metrics import flat_classification_report
 
-# src/crf_ner.py - At the top
-
-import os
-import json
-import pickle
 import nltk
-from pathlib import Path
 from sklearn_crfsuite import CRF
 from sklearn_crfsuite.metrics import flat_classification_report
 
@@ -28,20 +19,21 @@ from sklearn_crfsuite.metrics import flat_classification_report
 class ClinicalCRFNER:
     def __init__(self, model_path='models/crf_model.pkl'):
         # FIX: Get the correct project root
-        project_root = Path(__file__).resolve().parent.parent
+        self.project_root = Path(__file__).resolve().parent.parent
         
         # Convert to absolute path
         if not os.path.isabs(model_path):
-            model_path = project_root / model_path
+            self.model_path = str(self.project_root / model_path)
+        else:
+            self.model_path = model_path
         
-        self.model_path = str(model_path)
         self.model = None
         self.label_encoder = None
         
         print(f"🔍 ClinicalCRFNER initialized")
-        print(f"   model_path: {self.model_path}")
-        print(f"   exists: {os.path.exists(self.model_path)}")
-
+        print(f"   Project root: {self.project_root}")
+        print(f"   Model path: {self.model_path}")
+        print(f"   Model exists: {os.path.exists(self.model_path)}")
 
     def word2features(self, sent, i):
         """Extract features for a given word in a sentence."""
@@ -97,8 +89,7 @@ class ClinicalCRFNER:
         """Load prepared training data (see scripts/09_prepare_crf_data.py)."""
         # Fix: Handle relative paths
         if not os.path.isabs(data_path):
-            project_root = Path(__file__).resolve().parent.parent
-            data_path = project_root / data_path
+            data_path = self.project_root / data_path
         
         with open(data_path, 'r') as f:
             sentences = json.load(f)
@@ -124,6 +115,7 @@ class ClinicalCRFNER:
         if self.model is None:
             raise ValueError("Model not loaded. Please load or train the model first.")
 
+        # Download NLTK data if missing
         try:
             tokens = nltk.word_tokenize(text)
             pos_tags = nltk.pos_tag(tokens)
@@ -132,13 +124,31 @@ class ClinicalCRFNER:
             print(f"⚠️ NLTK data missing: {e}")
             print("🔧 Attempting to download required NLTK data...")
             try:
-                nltk.download('punkt', quiet=False)
-                nltk.download('averaged_perceptron_tagger', quiet=False)
+                # Try downloading to a custom location first
+                nltk_data_path = self.project_root / "nltk_data"
+                nltk_data_path.mkdir(parents=True, exist_ok=True)
+                
+                # Add to NLTK path
+                if str(nltk_data_path) not in nltk.data.path:
+                    nltk.data.path.insert(0, str(nltk_data_path))
+                
+                nltk.download('punkt', download_dir=str(nltk_data_path), quiet=False)
+                nltk.download('averaged_perceptron_tagger', download_dir=str(nltk_data_path), quiet=False)
+                
+                # Try tokenization again
                 tokens = nltk.word_tokenize(text)
                 pos_tags = nltk.pos_tag(tokens)
             except Exception as e2:
                 print(f"❌ Failed to download NLTK data: {e2}")
-                return {}
+                # Try default location as last resort
+                try:
+                    nltk.download('punkt', quiet=False)
+                    nltk.download('averaged_perceptron_tagger', quiet=False)
+                    tokens = nltk.word_tokenize(text)
+                    pos_tags = nltk.pos_tag(tokens)
+                except Exception as e3:
+                    print(f"❌ All NLTK download attempts failed: {e3}")
+                    return {}
 
         sent = [(token, pos, 'O') for token, pos in pos_tags]
         X = [self.sent2features(sent)]
@@ -198,6 +208,11 @@ class ClinicalCRFNER:
     def save_model(self, path=None):
         if path is None:
             path = self.model_path
+        
+        # Handle relative paths
+        if not os.path.isabs(path):
+            path = str(self.project_root / path)
+        
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, 'wb') as f:
             pickle.dump(self.model, f)
@@ -209,9 +224,7 @@ class ClinicalCRFNER:
         
         # Fix: Handle relative paths
         if not os.path.isabs(path):
-            project_root = Path(__file__).resolve().parent.parent
-            path = project_root / path
-            path = str(path)
+            path = str(self.project_root / path)
         
         print(f"🔍 Loading CRF model from: {path}")
         print(f"🔍 Model exists: {os.path.exists(path)}")
@@ -224,6 +237,7 @@ class ClinicalCRFNER:
         
         print(f"✅ Model loaded from {path}")
         print(f"✅ Model type: {type(self.model)}")
+        return self.model
 
 
 # alias so `from src.crf_ner import CRFNER` (used later in
