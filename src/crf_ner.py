@@ -5,19 +5,30 @@ module rather than being locked inside scripts/10_train_crf_model.py
 from elsewhere, and where 11_crf_with_features.py and 16_compare_baselines.py
 both need access to it).
 """
+
 import os
 import json
 import pickle
 import nltk
+from pathlib import Path
 from sklearn_crfsuite import CRF
 from sklearn_crfsuite.metrics import flat_classification_report
 
 
 class ClinicalCRFNER:
     def __init__(self, model_path='models/crf_model.pkl'):
+        # Fix: Handle relative paths for deployment
+        if not os.path.isabs(model_path):
+            # Get the project root (assuming this file is in src/)
+            project_root = Path(__file__).resolve().parent.parent
+            model_path = project_root / model_path
+        
+        self.model_path = str(model_path)
         self.model = None
-        self.model_path = model_path
         self.label_encoder = None
+        
+        print(f"🔍 ClinicalCRFNER initialized with model_path: {self.model_path}")
+        print(f"🔍 Model file exists: {os.path.exists(self.model_path)}")
 
     def word2features(self, sent, i):
         """Extract features for a given word in a sentence."""
@@ -71,6 +82,11 @@ class ClinicalCRFNER:
 
     def load_training_data(self, data_path='data/crf_training_data.json'):
         """Load prepared training data (see scripts/09_prepare_crf_data.py)."""
+        # Fix: Handle relative paths
+        if not os.path.isabs(data_path):
+            project_root = Path(__file__).resolve().parent.parent
+            data_path = project_root / data_path
+        
         with open(data_path, 'r') as f:
             sentences = json.load(f)
         return sentences
@@ -95,12 +111,30 @@ class ClinicalCRFNER:
         if self.model is None:
             raise ValueError("Model not loaded. Please load or train the model first.")
 
-        tokens = nltk.word_tokenize(text)
-        pos_tags = nltk.pos_tag(tokens)
+        try:
+            tokens = nltk.word_tokenize(text)
+            pos_tags = nltk.pos_tag(tokens)
+        except LookupError as e:
+            # Handle missing NLTK data
+            print(f"⚠️ NLTK data missing: {e}")
+            print("🔧 Attempting to download required NLTK data...")
+            try:
+                nltk.download('punkt', quiet=False)
+                nltk.download('averaged_perceptron_tagger', quiet=False)
+                tokens = nltk.word_tokenize(text)
+                pos_tags = nltk.pos_tag(tokens)
+            except Exception as e2:
+                print(f"❌ Failed to download NLTK data: {e2}")
+                return {}
 
         sent = [(token, pos, 'O') for token, pos in pos_tags]
         X = [self.sent2features(sent)]
-        y_pred = self.model.predict(X)[0]
+        
+        try:
+            y_pred = self.model.predict(X)[0]
+        except Exception as e:
+            print(f"❌ CRF prediction failed: {e}")
+            return {}
 
         entities = {}
         current_entity = None
@@ -159,9 +193,24 @@ class ClinicalCRFNER:
     def load_model(self, path=None):
         if path is None:
             path = self.model_path
+        
+        # Fix: Handle relative paths
+        if not os.path.isabs(path):
+            project_root = Path(__file__).resolve().parent.parent
+            path = project_root / path
+            path = str(path)
+        
+        print(f"🔍 Loading CRF model from: {path}")
+        print(f"🔍 Model exists: {os.path.exists(path)}")
+        
+        if not os.path.exists(path):
+            raise FileNotFoundError(f"CRF model not found at: {path}")
+        
         with open(path, 'rb') as f:
             self.model = pickle.load(f)
-        print(f"Model loaded from {path}")
+        
+        print(f"✅ Model loaded from {path}")
+        print(f"✅ Model type: {type(self.model)}")
 
 
 # alias so `from src.crf_ner import CRFNER` (used later in

@@ -54,7 +54,7 @@ from typing import Dict, List, Optional
 
 
 # ============================================================
-# PROJECT ROOT
+# PROJECT ROOT - FIXED
 # ============================================================
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -62,9 +62,10 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+print(f"🔍 Model Selector - PROJECT_ROOT: {PROJECT_ROOT}")
 
 # ============================================================
-# PATHS
+# PATHS - FIXED
 # ============================================================
 
 BASELINE_SCRIPT_PATH = (
@@ -79,6 +80,9 @@ DEFAULT_SELECTION_PATH = (
     / "best_model.json"
 )
 
+print(f"🔍 Baseline script path: {BASELINE_SCRIPT_PATH}")
+print(f"🔍 Baseline script exists: {BASELINE_SCRIPT_PATH.exists()}")
+print(f"🔍 Selection path: {DEFAULT_SELECTION_PATH}")
 
 # ============================================================
 # SUPPORTED MODELS
@@ -115,8 +119,34 @@ class ModelResult:
 
 
 # ============================================================
-# LOAD BASELINE EVALUATION MODULE
+# LOAD BASELINE EVALUATION MODULE - FIXED
 # ============================================================
+
+# Define FallbackEvaluator at module level to avoid UnboundLocalError
+class FallbackEvaluator:
+    @staticmethod
+    def load_models():
+        try:
+            from src.ner_rule_based import RuleBasedNER
+            return {"Rule-Based": RuleBasedNER()}
+        except ImportError:
+            # Create a dummy RuleBasedNER if import fails
+            class DummyNER:
+                def extract_entities(self, text):
+                    return []
+            return {"Rule-Based": DummyNER()}
+            
+    @staticmethod
+    def evaluate_model(model_name, model):
+        return {
+            "precision": 0.0,
+            "recall": 0.0,
+            "micro_f1": 0.0,
+            "macro_f1": 0.0,
+            "latency": 0.001,
+            "per_entity": {}
+        }
+
 
 def load_baseline_evaluator():
     """
@@ -136,27 +166,8 @@ def load_baseline_evaluator():
 
     if not BASELINE_SCRIPT_PATH.exists():
 
-        print(f"Warning: Baseline comparison script not found at {BASELINE_SCRIPT_PATH}")
+        print(f"⚠️ Baseline comparison script not found at {BASELINE_SCRIPT_PATH}")
         print("Using fallback selection: Rule-Based NER")
-        
-        # Create a minimal module with the needed functions
-        class FallbackEvaluator:
-            @staticmethod
-            def load_models():
-                from src.ner_rule_based import RuleBasedNER
-                return {"Rule-Based": RuleBasedNER()}
-                
-            @staticmethod
-            def evaluate_model(model_name, model):
-                return {
-                    "precision": 0.0,
-                    "recall": 0.0,
-                    "micro_f1": 0.0,
-                    "macro_f1": 0.0,
-                    "latency": 0.001,
-                    "per_entity": {}
-                }
-        
         return FallbackEvaluator()
 
     # --------------------------------------------------------
@@ -170,7 +181,7 @@ def load_baseline_evaluator():
 
     if spec is None or spec.loader is None:
 
-        print("Warning: Could not load baseline script")
+        print("⚠️ Could not load baseline script")
         return FallbackEvaluator()
 
     # --------------------------------------------------------
@@ -190,7 +201,7 @@ def load_baseline_evaluator():
             module
         )
     except Exception as e:
-        print(f"Warning: Could not execute baseline script: {e}")
+        print(f"⚠️ Could not execute baseline script: {e}")
         return FallbackEvaluator()
 
     # --------------------------------------------------------
@@ -201,14 +212,14 @@ def load_baseline_evaluator():
         module,
         "load_models",
     ):
-        print("Warning: baseline script missing load_models()")
+        print("⚠️ baseline script missing load_models()")
         return FallbackEvaluator()
 
     if not hasattr(
         module,
         "evaluate_model",
     ):
-        print("Warning: baseline script missing evaluate_model()")
+        print("⚠️ baseline script missing evaluate_model()")
         return FallbackEvaluator()
 
     return module
@@ -238,6 +249,8 @@ class AutomaticModelSelector:
         self.best_model: Optional[
             ModelResult
         ] = None
+        
+        print(f"🔍 Selector initialized with selection_path: {self.selection_path}")
 
     # ========================================================
     # EVALUATE ALL MODELS
@@ -299,16 +312,22 @@ class AutomaticModelSelector:
         try:
             models = load_models()
         except Exception as e:
-            print(f"Warning: Could not load models: {e}")
+            print(f"⚠️ Could not load models: {e}")
             print("Using fallback: Rule-Based only")
-            from src.ner_rule_based import RuleBasedNER
-            models = {"Rule-Based": RuleBasedNER()}
+            try:
+                from src.ner_rule_based import RuleBasedNER
+                models = {"Rule-Based": RuleBasedNER()}
+            except ImportError:
+                models = {"Rule-Based": None}
 
         if not models:
 
-            print("Warning: No models loaded. Using Rule-Based as fallback.")
-            from src.ner_rule_based import RuleBasedNER
-            models = {"Rule-Based": RuleBasedNER()}
+            print("⚠️ No models loaded. Using Rule-Based as fallback.")
+            try:
+                from src.ner_rule_based import RuleBasedNER
+                models = {"Rule-Based": RuleBasedNER()}
+            except ImportError:
+                models = {"Rule-Based": None}
 
         # ----------------------------------------------------
         # Display available models
@@ -343,13 +362,13 @@ class AutomaticModelSelector:
                     model,
                 )
             except Exception as e:
-                print(f"Warning: {model_name} evaluation failed: {e}")
+                print(f"⚠️ {model_name} evaluation failed: {e}")
                 metrics = None
 
             if metrics is None:
 
                 print(
-                    f"\nWARNING: {model_name} "
+                    f"\n⚠️ {model_name} "
                     "did not produce valid results."
                 )
 
@@ -365,12 +384,10 @@ class AutomaticModelSelector:
 
         if not evaluation_results:
 
-            print("\nWarning: No models produced valid evaluation results.")
+            print("\n⚠️ No models produced valid evaluation results.")
             print("Creating default results for Rule-Based NER")
             
             # Create default result
-            from src.ner_rule_based import RuleBasedNER
-            models = {"Rule-Based": RuleBasedNER()}
             evaluation_results = {
                 "Rule-Based": {
                     "precision": 0.5,
@@ -529,7 +546,7 @@ class AutomaticModelSelector:
 
         if not available_models:
 
-            print("\nWarning: No evaluated NER models are available.")
+            print("\n⚠️ No evaluated NER models are available.")
             print("Creating default Rule-Based result.")
             
             default_result = ModelResult(
@@ -561,6 +578,7 @@ class AutomaticModelSelector:
         # ----------------------------------------------------
 
         self.best_model = ranked[0]
+        print(f"✅ Best model selected: {self.best_model.model}")
 
         return self.best_model
 
@@ -637,7 +655,7 @@ class AutomaticModelSelector:
             )
 
         print(
-            "\nBest model saved to:"
+            "\n✅ Best model saved to:"
         )
 
         print(
@@ -865,6 +883,7 @@ class AutomaticModelSelector:
                     in SUPPORTED_MODELS
                 ):
 
+                    print(f"✅ Using saved selection: {selected_model}")
                     return selected_model
 
             except (
@@ -1052,7 +1071,7 @@ if __name__ == "__main__":
     print("=" * 100)
 
     print(
-        f"\nSelected model: "
+        f"\n✅ Selected model: "
         f"{best.model}"
     )
 
@@ -1082,7 +1101,7 @@ if __name__ == "__main__":
     )
 
     print(
-        "\nSelection completed automatically."
+        "\n✅ Selection completed automatically."
     )
 
     print(

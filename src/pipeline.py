@@ -68,14 +68,22 @@ from transformers import (
 
 
 # =====================================================================
-# PROJECT ROOT
+# FIX: CORRECT PROJECT ROOT FOR DEPLOYMENT
 # =====================================================================
 
+# Get the correct project root
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
+# Add to path
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+# Debug: Print paths
+print("=" * 70)
+print("🔍 PIPELINE PATH DEBUG")
+print("=" * 70)
+print(f"PROJECT_ROOT: {PROJECT_ROOT}")
+print(f"__file__: {__file__}")
 
 # =====================================================================
 # PROJECT IMPORTS
@@ -101,6 +109,7 @@ try:
     from src.crf_ner import ClinicalCRFNER
 except ImportError:
     ClinicalCRFNER = None
+    print("⚠️ ClinicalCRFNER not available")
 
 
 # =====================================================================
@@ -180,10 +189,12 @@ except ImportError:
 
 
 # =====================================================================
-# PATHS
+# FIX: CORRECT PATHS FOR DEPLOYMENT
 # =====================================================================
 
 MODELS_DIR = PROJECT_ROOT / "models"
+print(f"MODELS_DIR: {MODELS_DIR}")
+print(f"MODELS_DIR exists: {MODELS_DIR.exists()}")
 
 EVALUATION_RESULTS_PATH = (
     MODELS_DIR / "evaluation_results.json"
@@ -195,34 +206,31 @@ BEST_MODEL_PATH = (
 
 
 # =====================================================================
-# CRF MODEL PATH
+# CRF MODEL PATH - FIXED
 # =====================================================================
 
 CRF_MODEL_PATHS = [
-
     MODELS_DIR / "crf_model.pkl",
-
     MODELS_DIR / "crf_advanced.pkl",
-
 ]
 
+print("\n🔍 Checking CRF model paths:")
+for path in CRF_MODEL_PATHS:
+    print(f"   {path} -> exists: {path.exists()}")
 
 CRF_MODEL_PATH = None
 
 for path in CRF_MODEL_PATHS:
-
     if path.exists():
-
         CRF_MODEL_PATH = path
-
+        print(f"✅ Found CRF model at: {CRF_MODEL_PATH}")
         break
 
-
 if CRF_MODEL_PATH is None:
+    print("⚠️ CRF model not found! Using default path.")
+    CRF_MODEL_PATH = MODELS_DIR / "crf_model.pkl"
 
-    CRF_MODEL_PATH = (
-        MODELS_DIR / "crf_model.pkl"
-    )
+print(f"✅ Using CRF_MODEL_PATH: {CRF_MODEL_PATH}")
 
 
 # =====================================================================
@@ -984,7 +992,7 @@ def load_rule_based_model():
 
 
 # =====================================================================
-# CRF MODEL ADAPTER
+# CRF MODEL ADAPTER - FIXED
 # =====================================================================
 
 class CRFNERAdapter:
@@ -995,16 +1003,14 @@ class CRFNERAdapter:
     ):
 
         if model_path is None:
-
             model_path = CRF_MODEL_PATH
 
-        self.model_path = Path(
-            model_path
-        )
-
+        self.model_path = Path(model_path)
         self.model = None
-
         self.fallback_model = None
+
+        print(f"🔍 CRFNERAdapter: model_path = {self.model_path}")
+        print(f"🔍 CRFNERAdapter: model_path exists = {self.model_path.exists()}")
 
         # -----------------------------------------------------------
         # Check model
