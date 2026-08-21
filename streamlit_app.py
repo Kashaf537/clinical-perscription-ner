@@ -30,61 +30,72 @@ Run:
 # ============================================================
 # app/streamlit_app.py
 
+# app/streamlit_app.py - AT THE VERY TOP
+
 import os
 import sys
 import json
 from pathlib import Path
 
 # ============================================================
-# FIX: CORRECT PROJECT ROOT FOR DEPLOYMENT
+# FIX: FORCE CORRECT PROJECT ROOT
 # ============================================================
 
-# Get the correct project root
+# Get the directory where THIS file is located
+# streamlit_app.py is in app/, so parent is project root
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+print("=" * 70)
+print("🚀 PATH DEBUG - FORCED CORRECT")
+print("=" * 70)
+print(f"__file__: {__file__}")
+print(f"PROJECT_ROOT: {PROJECT_ROOT}")
+print(f"models dir: {PROJECT_ROOT / 'models'}")
+print(f"CRF model exists: {(PROJECT_ROOT / 'models' / 'crf_model.pkl').exists()}")
+print("=" * 70)
 
 # Add to path
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-# ============================================================
-# DEBUG: Check paths
-# ============================================================
-
-print("=" * 70)
-print("🚀 DEPLOYMENT PATH CHECK")
-print("=" * 70)
-print(f"__file__: {__file__}")
-print(f"PROJECT_ROOT: {PROJECT_ROOT}")
-print(f"models_dir: {PROJECT_ROOT / 'models'}")
-
-# Check model files
+# Force create best_model.json with CRF
 models_dir = PROJECT_ROOT / "models"
-crf_model = models_dir / "crf_model.pkl"
-crf_advanced = models_dir / "crf_advanced.pkl"
-best_model = models_dir / "best_model.json"
+models_dir.mkdir(parents=True, exist_ok=True)
 
-print(f"crf_model.pkl exists: {crf_model.exists()}")
-print(f"crf_advanced.pkl exists: {crf_advanced.exists()}")
-print(f"best_model.json exists: {best_model.exists()}")
+best_model_path = models_dir / "best_model.json"
 
-# Force CRF selection if best_model.json exists
-if best_model.exists():
-    with open(best_model, 'r') as f:
-        data = json.load(f)
-    data['selected_model'] = 'CRF'
-    with open(best_model, 'w') as f:
-        json.dump(data, f, indent=4)
-    print("✅ Forced CRF in best_model.json")
+# Create fresh best_model.json with correct path
+best_model_data = {
+    "selected_model": "CRF",
+    "selection_reason": "Force CRF for deployment",
+    "metrics": {
+        "model": "CRF",
+        "precision": 1.0,
+        "recall": 0.929,
+        "micro_f1": 0.963,
+        "macro_f1": 0.8,
+        "latency": 0.0774,
+        "per_entity_f1": {
+            "MEDICATION": 1.0,
+            "DOSAGE": 1.0,
+            "FREQUENCY": 1.0,
+            "DURATION": 1.0,
+            "SYMPTOM": 0.0
+        }
+    }
+}
 
-print("=" * 70)
+with open(best_model_path, 'w') as f:
+    json.dump(best_model_data, f, indent=4)
 
-# ============================================================
-# NOW PROCEED WITH NORMAL IMPORTS
-# ============================================================
+print(f"✅ Created/Updated best_model.json at: {best_model_path}")
 
+# Now import the rest
 import streamlit as st
 from PIL import Image
 from src.pipeline import run_pipeline
+
+# ... rest of your code
 
 # ... rest of your code ...
 

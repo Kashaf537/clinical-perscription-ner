@@ -14,21 +14,34 @@ from pathlib import Path
 from sklearn_crfsuite import CRF
 from sklearn_crfsuite.metrics import flat_classification_report
 
+# src/crf_ner.py - At the top
+
+import os
+import json
+import pickle
+import nltk
+from pathlib import Path
+from sklearn_crfsuite import CRF
+from sklearn_crfsuite.metrics import flat_classification_report
+
 
 class ClinicalCRFNER:
     def __init__(self, model_path='models/crf_model.pkl'):
-        # Fix: Handle relative paths for deployment
+        # FIX: Get the correct project root
+        project_root = Path(__file__).resolve().parent.parent
+        
+        # Convert to absolute path
         if not os.path.isabs(model_path):
-            # Get the project root (assuming this file is in src/)
-            project_root = Path(__file__).resolve().parent.parent
             model_path = project_root / model_path
         
         self.model_path = str(model_path)
         self.model = None
         self.label_encoder = None
         
-        print(f"🔍 ClinicalCRFNER initialized with model_path: {self.model_path}")
-        print(f"🔍 Model file exists: {os.path.exists(self.model_path)}")
+        print(f"🔍 ClinicalCRFNER initialized")
+        print(f"   model_path: {self.model_path}")
+        print(f"   exists: {os.path.exists(self.model_path)}")
+
 
     def word2features(self, sent, i):
         """Extract features for a given word in a sentence."""

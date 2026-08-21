@@ -66,6 +66,29 @@ from transformers import (
     AutoModelForTokenClassification,
 )
 
+# src/pipeline.py - At the top after imports
+
+# ============================================================
+# FIX: CORRECT PROJECT ROOT
+# ============================================================
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+print("=" * 70)
+print("🔍 PIPELINE PATH DEBUG")
+print("=" * 70)
+print(f"PROJECT_ROOT: {PROJECT_ROOT}")
+print(f"models dir: {PROJECT_ROOT / 'models'}")
+print(f"CRF model exists: {(PROJECT_ROOT / 'models' / 'crf_model.pkl').exists()}")
+print("=" * 70)
+
+# Fix: Use correct model paths
+MODELS_DIR = PROJECT_ROOT / "models"
+CRF_MODEL_PATH = MODELS_DIR / "crf_model.pkl"
+CRF_ADVANCED_PATH = MODELS_DIR / "crf_advanced.pkl"
+
+print(f"Using CRF_MODEL_PATH: {CRF_MODEL_PATH}")
+
 
 # =====================================================================
 # FIX: CORRECT PROJECT ROOT FOR DEPLOYMENT
