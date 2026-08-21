@@ -1,412 +1,199 @@
 # Clinical Prescription Information Extraction & Entity-Guided Summarization
 
-**Research / Information-Organization Tool** — Not a diagnostic or prescribing system. Always verify prescription information with a qualified doctor or pharmacist.
+A pipeline for extracting structured prescription information — medications, dosages, frequencies, durations, and symptoms — from clinical text and photographed prescriptions, flagging missing fields, and generating summaries grounded only in verified extracted entities.
 
-[![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
-[![Streamlit](https://img.shields.io/badge/Streamlit-1.30%2B-red.svg)](https://streamlit.io/)
-
----
-
-## 📋 Table of Contents
-
-- [Overview](#-overview)
-- [Approach](#-approach)
-- [Key Features](#-key-features)
-- [NER Models](#-ner-models)
-- [Project Structure](#-project-structure)
-- [Dataset](#-dataset)
-- [Setup and Installation](#-setup-and-installation)
-- [Running the Application](#-running-the-application)
-- [Model Training and Evaluation](#-model-training-and-evaluation)
-- [Evaluation Results](#-evaluation-results)
-- [Project Status](#-project-status)
-- [Safety and Limitations](#-safety-and-limitations)
-- [Citation](#-citation)
-- [Contributing](#-contributing)
-- [License](#-license)
+> **Scope note:** This is a research / information-organization tool. It is **not** a diagnostic or prescribing system. Always confirm prescription details with a doctor or pharmacist.
 
 ---
 
-## 📖 Overview
+## Overview
 
-Clinical prescriptions contain important information such as **medication names, dosage, frequency, treatment duration, and symptoms**. This information is frequently stored as unstructured clinical text or prescription images, making it difficult to process automatically.
+Clinical prescriptions and notes routinely contain unstructured information critical to patient safety. This project builds an end-to-end system that:
 
-This project develops an end-to-end **clinical prescription information extraction framework** that converts unstructured prescription information into structured clinical entities.
+- Accepts either typed clinical text or an uploaded prescription **image** (via OCR)
+- Extracts five entity types: `MEDICATION`, `DOSAGE`, `FREQUENCY`, `DURATION`, `SYMPTOM`
+- Flags **missing** required fields instead of guessing at them
+- Produces an **entity-guided summary** — built only from sentences that already contain verified entities, so it cannot state a fact absent from the source document
+- Compares five extraction approaches: rule-based, CRF, an enhanced CRF, Random Forest, and a Transformer (BERT / BioBERT), plus an ensemble
 
-The system combines:
-
-- 📷 **OCR** for converting prescription images into text
-- 🧠 **Named Entity Recognition (NER)** for clinical information extraction
-- 📊 **Multiple NER approaches** for comparative evaluation
-- ✅ **Prescription completeness analysis**
-- 📝 **Entity-guided summarization**
-- 🎯 **Automatic model selection**
-- 🖥️ **Streamlit interface** for interactive use
-
-The system focuses on five clinical entity types:
-
-| Entity | Description |
-|---|---|
-| `MEDICATION` | Medication or drug names |
-| `DOSAGE` | Medication dosage or strength |
-| `FREQUENCY` | How often a medication should be taken |
-| `DURATION` | Treatment duration |
-| `SYMPTOM` | Symptoms or clinical complaints |
+The labeled training data was built without any pre-existing annotations, using a weak-supervision pipeline (Med7 + negspaCy) after manual annotation proved too error-prone to scale.
 
 ---
 
-# 🔬 Approach
+## Project Structure
 
-The project follows a modular pipeline that progressively converts raw prescription information into structured clinical information.
-
-```text
-                  ┌─────────────────────┐
-                  │   Prescription      │
-                  │   Text / Image      │
-                  └──────────┬──────────┘
-                             │
-                             ▼
-                  ┌─────────────────────┐
-                  │     OCR Pipeline    │
-                  │  Image → Clinical   │
-                  │       Text          │
-                  └──────────┬──────────┘
-                             │
-                             ▼
-                  ┌─────────────────────┐
-                  │   Clinical NER      │
-                  │                     │
-                  │ Rule-Based          │
-                  │ CRF                 │
-                  │ Random Forest       │
-                  │ BioBERT             │
-                  └──────────┬──────────┘
-                             │
-                             ▼
-                  ┌─────────────────────┐
-                  │ Model Evaluation &  │
-                  │ Model Selection     │
-                  └──────────┬──────────┘
-                             │
-                             ▼
-              ┌──────────────────────────────┐
-              │ Structured Clinical Entities │
-              │                              │
-              │ MEDICATION                   │
-              │ DOSAGE                       │
-              │ FREQUENCY                    │
-              │ DURATION                     │
-              │ SYMPTOM                      │
-              └──────────────┬───────────────┘
-                             │
-                  ┌──────────┴──────────┐
-                  ▼                     ▼
-       ┌──────────────────┐   ┌────────────────────┐
-       │ Completeness     │   │ Entity-Guided      │
-       │ Analysis         │   │ Summarization      │
-       └──────────────────┘   └────────────────────┘
-
-
-🚀 Key Features
-🔍 Text and Image Input
-
-Process either:
-
-Clinical prescription text
-Prescription images
-📷 OCR Pipeline
-
-Uses Tesseract-based OCR and image preprocessing to convert prescription images into text.
-
-🤖 Multiple NER Approaches
-
-Four approaches are implemented and evaluated:
-
-Rule-Based NER
-CRF
-Random Forest
-BioBERT
-🎯 Automatic Model Selection
-
-The system compares model performance and identifies the strongest model according to the evaluation results.
-
-📊 Clinical Entity Extraction
-
-Extracts:
-
-MEDICATION
-DOSAGE
-FREQUENCY
-DURATION
-SYMPTOM
-✅ Completeness Analysis
-
-Checks whether expected clinical information has been identified.
-
-📝 Entity-Guided Summarization
-
-Creates structured, concise summaries based on extracted entities.
-
-🖥️ Streamlit Application
-
-Provides an interactive interface for processing clinical text and prescription images.
-
-🧠 NER Models
-Model	Approach	Description	Status
-Rule-Based NER	Lexicon + Regex	Uses clinical patterns and drug dictionaries	✅ Complete
-CRF	Sequence Labeling	Uses contextual token-level features	✅ Complete
-Random Forest	Token Classification	Uses engineered lexical, contextual and clinical features	✅ Complete
-BioBERT	Transformer	Biomedical language representation model	✅ Complete
-
-The project therefore provides a comparison between:
-
-Rules
-  ↓
-Classical Statistical ML
-  ↓
-Feature-Based ML
-  ↓
-Biomedical Transformer
-📁 Project Structure
-clinical_ner_project/
-│
-├── app/
-│   └── streamlit_app.py
-│       # Streamlit web interface
-│
+```
+.
 ├── data/
-│   ├── mtsamples.csv
-│   │   # MTSamples clinical dataset
-│   │
-│   ├── candidate_records.csv
-│   │   # Medication-relevant records
-│   │
-│   ├── drug_dictionary.txt
-│   │   # Drug name dictionary
-│   │
-│   ├── crf_training_data.json
-│   │   # Prepared training data
-│   │
-│   └── annotated/
-│       # Corrected Label Studio annotations
-│
-├── scripts/
-│   ├── 01_filter_medication_records.py
-│   ├── 02_build_drug_dictionary.py
-│   ├── 03_bootstrap_tagger.py
-│   ├── 09_prepare_crf_data.py
-│   ├── 10_train_crf_model.py
-│   ├── 11_crf_with_features.py
-│   ├── 14_biobert_inference.py
-│   ├── 15_train_random_forest.py
-│   └── 16_compare_baselines.py
-│
-├── src/
-│   ├── ocr.py
-│   │   # Prescription image → text
-│   │
-│   ├── ner_rule_based.py
-│   │   # Rule-Based NER
-│   │
-│   ├── crf_ner.py
-│   │   # CRF NER implementation
-│   │
-│   ├── completeness.py
-│   │   # Prescription completeness analysis
-│   │
-│   ├── summarizer.py
-│   │   # Entity-guided summarization
-│   │
-│   ├── pipeline.py
-│   │   # End-to-end pipeline orchestration
-│   │
-│   ├── model_selector.py
-│   │   # Automatic model selection
-│   │
-│   └── prescription_post_processor.py
-│       # Prescription table-format processing
-│
-├── models/
-│   ├── best_model.json
-│   │   # Selected model configuration
-│   │
-│   ├── crf_model.pkl
-│   │   # Trained CRF model
-│   │
-│   └── evaluation_results.json
-│       # Model evaluation results
-│
-├── images/
-│   ├── clinical_note_length.png
-│   ├── entity_distribution.png
-│   ├── micro-f1-comp-allmodels.png
-│   └── per-entity-comp.png
-│       # README evaluation figures
-│
+│   ├── annotated/
+│   │   ├── auto_labeled_silver.json            # weak-supervision output (raw)
+│   │   └── auto_labeled_silver_resolved.json    # after overlap resolution — USE THIS ONE
+│   ├── candidate_records.csv                    # 726 unique, medication-relevant records
+│   ├── crf_training_data.json                   # converted (token, POS, label) format for CRF/RF
+│   ├── drug_dictionary.txt                       # ~5,900-entry medication name dictionary
+│   └── mtsamples.csv                             # raw source corpus (4,999 records) — see Dataset section to download
+├── images/                                       # charts used in this README (see Results)
+├── models/                                       # saved trained model artifacts (.pkl)
 ├── notebooks/
-│   # Experiments, training and analysis
-│
-├── paper/
-│   # LaTeX research paper
-│
+│   └── 01_eda_preprocessing.ipynb                # EDA + justified preprocessing decisions
+├── paper/                                        # IEEE-format LaTeX research paper
+├── scripts/                                      # data pipeline & training scripts (see below)
+├── src/
+│   ├── completeness.py                           # flags missing required fields
+│   ├── crf_ner.py                                # shared CRF base class
+│   ├── medication_validator.py                   # validates OCR-extracted medications against RxNorm
+│   ├── model_selector.py                         # automatically evaluates and selects the best NER model
+│   ├── ner_highlighter.py                         # grounded entity validation + highlighting
+│   ├── ner_rule_based.py                          # Baseline 1: dictionary + regex NER
+│   ├── ocr.py                                     # OCR (Tesseract) + dosage-error correction
+│   ├── pipeline.py                                # orchestrates OCR → NER → completeness → summary
+│   ├── prescription_post_processor.py             # structured extraction for table-formatted printed prescriptions
+│   └── summarizer.py                              # entity-guided extractive summarization
+├── debug_crf.py                                   # CRF debugging utility
 ├── requirements.txt
-├── README.md
-└── .gitignore
-📊 Dataset
-MTSamples
+└── streamlit_app.py                               # deployed web application
+```
 
-The project uses clinical text derived from the MTSamples clinical transcription dataset, containing approximately 5,000 clinical notes across different medical contexts.
-⚙️ Setup and Installation
-Prerequisites
+---
 
-Make sure the following are installed:
+## Dataset
 
-Python 3.10+
-Git
-Tesseract OCR
-pip
-Virtual environment support
-1. Clone the Repository
-git clone https://github.com/Kashaf537/prescription-ai-pipeline.git
-cd prescription-ai-pipeline
-2. Create a Virtual Environment
-Windows
+| | |
+|---|---|
+| Name | [MTSamples — Medical Transcriptions](https://www.kaggle.com/datasets/tboyle10/medicaltranscriptions) |
+| Raw size | 4,999 records, ~40 medical specialties |
+| After deduplication + relevance filtering | **726 unique, medication-relevant records** |
+| Labeling method | Weak supervision — Med7 (MIMIC-III pretrained) + negspaCy (negation detection) + custom regex (SYMPTOM) |
+| License | Public, no access restrictions (unlike n2c2/MIMIC-III, which require a Data Use Agreement) |
+
+### Downloading the dataset
+
+1. Create a free [Kaggle](https://www.kaggle.com) account if you don't have one.
+2. Download the dataset from **[kaggle.com/datasets/tboyle10/medicaltranscriptions](https://www.kaggle.com/datasets/tboyle10/medicaltranscriptions)** (or use the Kaggle CLI: `kaggle datasets download -d tboyle10/medicaltranscriptions`).
+3. Unzip and place the CSV at:
+   ```
+   data/mtsamples.csv
+   ```
+4. Run the filtering script to regenerate the working subset (or use the pre-built `data/candidate_records.csv` already included):
+   ```bash
+   python scripts/01_filter_medication_records.py
+   ```
+
+### Entity distribution
+
+![Entity distribution across the 726-record corpus](images/entity_distribution.png)
+
+`DURATION` scarcity is a genuine property of the source data — only ~4% of unique MTSamples records mention a duration at all — not an extraction failure. See the `Known Limitations` section.
+
+### Clinical note length
+
+![Clinical note length distribution](images/clinical_note_length.png)
+
+---
+
+## Setup
+
+```bash
+# 1. Create and activate a virtual environment
 python -m venv venv
-venv\Scripts\activate
-Linux / macOS
-python3 -m venv venv
-source venv/bin/activate
-3. Install Python Dependencies
-python -m pip install --upgrade pip
+venv\Scripts\activate        # Windows
+source venv/bin/activate     # macOS/Linux
+
+# 2. Install Python dependencies
 pip install -r requirements.txt
-4. Install Tesseract OCR
-Windows
 
-Install Tesseract from:
+# 3. Install Tesseract OCR (separate from the pip package)
+#    Windows: https://github.com/UB-Mannheim/tesseract/wiki
+#    macOS:   brew install tesseract
+#    Linux:   sudo apt-get install tesseract-ocr
 
-https://github.com/UB-Mannheim/tesseract/wiki
+# 4. Install Med7 + negspaCy (needed for the weak-supervision labeling step)
+pip install spacy negspacy
+pip install https://huggingface.co/kormilitzin/en_core_med7_lg/resolve/main/en_core_med7_lg-any-py3-none-any.whl
 
-After installation, make sure the Tesseract executable is available to the project.
+# 5. NLTK resources (needed for CRF/Random Forest tokenization + POS tagging)
+python -c "import nltk; nltk.download('punkt_tab'); nltk.download('averaged_perceptron_tagger_eng')"
+```
 
-If required, configure the executable path in the OCR module.
+**Always run scripts from the project root** — all paths (`data/...`, `models/...`) are relative to it.
 
-Ubuntu / Debian
-sudo apt update
-sudo apt install tesseract-ocr tesseract-ocr-eng
-macOS
-brew install tesseract
-5. Download NLTK Resources
+---
 
-The project uses NLTK tokenization and POS-tagging components.
+## Running the Project
 
-Run:
+### A. Just run the app (fastest path — works immediately, no training needed)
 
-python -c "import nltk; nltk.download('punkt'); nltk.download('averaged_perceptron_tagger')"
+```bash
+streamlit run streamlit_app.py
+```
 
-If your installed NLTK version requests additional resources, download the resources indicated by the error message.
+Supports both pasted text and prescription image upload. Automatically uses whichever model `src/model_selector.py` has selected as best (see below).
 
-6. Verify Installation
+### B. Rebuild the dataset from scratch
 
-Run:
+```bash
+python scripts/01_filter_medication_records.py     # mtsamples.csv → candidate_records.csv (726 unique records)
+python scripts/02_build_drug_dictionary.py          # rebuilds data/drug_dictionary.txt (optional — already built)
+```
 
-python -c "import pytesseract; import streamlit; import sklearn; print('All dependencies installed successfully!')"
-🏃 Running the Application
+### C. Generate labeled training data (weak supervision)
 
-Start the Streamlit application:
+```bash
+python scripts/09_auto_label_pipeline.py            # Med7 + negspaCy + regex → auto_labeled_silver.json
+python scripts/12_resolve_overlaps.py                # fixes overlapping spans → auto_labeled_silver_resolved.json
+python scripts/10_summarize_silver_dataset.py        # sanity-check: entity counts, coverage, overlap check
+```
 
-streamlit run app/streamlit_app.py
+> Use `auto_labeled_silver_resolved.json` for everything downstream — not the unresolved file.
 
-The application will normally be available at:
+### D. Train the baseline models
 
-http://localhost:8501
-🧪 Example Usage
-Text Input
+```bash
+python scripts/09_prepare_crf_data.py                # converts silver data → data/crf_training_data.json
+python scripts/10_train_crf_model.py                 # Baseline 2: CRF
+python scripts/11_crf_with_features.py                # Baseline 2b: CRF + drug-dictionary/dosage features
+python scripts/train_random_forest.py                 # Baseline 4: Random Forest
+python scripts/train_biobert.py                        # Baseline 3 / Proposed Improvement: BERT / BioBERT
+```
 
-Example:
+`train_biobert.py` trains either the general-domain or biomedical model depending on `model_name` — see the `main()` call at the bottom of the file.
 
-Patient: John Smith
+### E. Compare all models and auto-select the best
 
-
-Prescription:
-Metformin 500 mg - Take twice daily with meals - 30 days
-
-The system can identify information such as:
-
-MEDICATION : Metformin
-DOSAGE     : 500 mg
-FREQUENCY  : twice daily
-DURATION   : 30 days
-Image Input
-
-Upload a prescription image in:
-
-PNG
-JPG
-JPEG
-
-The pipeline performs:
-
-Image
-  ↓
-OCR
-  ↓
-Clinical Text
-  ↓
-NER
-  ↓
-Structured Entities
-  ↓
-Completeness / Summary
-📈 Model Training and Evaluation
-Train CRF
-python scripts/10_train_crf_model.py
-Train Random Forest
-python scripts/15_train_random_forest.py
-Compare Models
+```bash
 python scripts/16_compare_baselines.py
-Run Model Selection
 python -m src.model_selector
-📊 Evaluation Results
-Overall Performance
+```
 
-Micro-F1 comparison across all evaluated NER models.
-
-Model	Precision	Recall	Micro-F1	Macro-F1	Latency (s)
-Rule-Based	0.917	0.786	0.846	0.721	0.0021
-CRF	1.000	0.929	0.963	0.800	0.0774
-Random Forest	0.706	0.857	0.774	0.611	0.0367
-BioBERT	0.923	0.857	0.889	0.750	0.2771
-
-Based on the reported evaluation, CRF achieved the strongest overall Micro-F1 score, while the rule-based approach provided the lowest latency.
-
-## 📊 Model Evaluation Results
-
-### Overall Performance
-
-![Micro-F1 Comparison](./images/micro-f1-comp-allmodels.png)
-
-*Micro-F1 comparison across all evaluated NER models.*
+`model_selector.py` evaluates every trained model and saves the winner to `models/best_model.json`, which the app reads automatically.
 
 ---
 
-### Per-Entity Performance
+## Results
 
-![Per-Entity F1 Comparison](./images/per-entity-comp.png)
+Full evaluation across all five models on the complete 726-record corpus:
 
-*Per-entity F1 comparison across the evaluated models.*
+![Micro-F1 comparison across all models](images/micro-f1-comp-allmodels.png)
+
+![Per-entity F1 comparison](images/per-entity-comp.png)
 
 ---
 
-### Dataset Statistics
+## Known Limitations
 
-#### Clinical Note Length Distribution
+- Training data is **silver-standard** (machine-labeled via Med7 + negspaCy), not human-verified — no formal inter-annotator agreement statistic exists
+- `DURATION` coverage (18% of records) reflects genuine sparsity in the source corpus, and is expected to limit any model's ability to learn this category as reliably as the other four
+- General-purpose OCR (Tesseract) performs poorly on handwritten prescriptions; works well on printed ones — see `src/ocr.py` for the dosage-digit correction applied
+- Regional prescription formatting (e.g., non-U.S. dosing notation such as "1 Morning, 1 Night") required manual pattern additions and may not generalize to all formats without further extension
 
-![Clinical Note Length Distribution](./images/clinical_note_length.png)
+---
 
-*Distribution of clinical note lengths in the dataset.*
+## Requirements
 
-#### Entity Distribution
+See `requirements.txt`. Core dependencies: `pandas`, `scikit-learn`, `sklearn-crfsuite`, `spacy`, `negspacy`, `pytesseract`, `streamlit`, `transformers`, `torch`, `nltk`.
 
-![Entity Distribution](./images/entity_distribution.png)
+---
 
-*Distribution of annotated clinical entity types.*
+## License
+
+Add your license here.
